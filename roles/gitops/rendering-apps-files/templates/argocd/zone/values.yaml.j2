@@ -1,0 +1,67 @@
+
+{% set dsoZoneRepo = 'https://' + gitlab_domain + '/' + dsc.global.projectsRootDir | join('/') + '/infra/' + zone.name + '.git' %}
+{% if zone.proxy is defined %}
+{# Helm remplace les listes : env doit être complet, y compris SSL_CERT_DIR du repoServer (cf. values/10-exposed-ca.j2) #}
+{% set proxyEnv = [] %}
+{% if zone.proxy.http | default('') %}
+{% set proxyEnv = proxyEnv + [{'name': 'HTTP_PROXY', 'value': zone.proxy.http}] %}
+{% endif %}
+{% if zone.proxy.https | default('') %}
+{% set proxyEnv = proxyEnv + [{'name': 'HTTPS_PROXY', 'value': zone.proxy.https}] %}
+{% endif %}
+{% if proxyEnv %}
+{% set noProxy = [zone.proxy.no | default(''), dsc_name + '-argocd-repo-server'] | select | join(',') %}
+{% set proxyEnv = proxyEnv + [{'name': 'NO_PROXY', 'value': noProxy}, {'name': 'GIT_HTTP_PROXY_AUTHMETHOD', 'value': 'basic'}] %}
+{% endif %}
+{% set repoServerEnv = proxyEnv %}
+{% if dsc.exposedCA.type != 'none' %}
+{% set repoServerEnv = [{'name': 'SSL_CERT_DIR', 'value': '/etc/ssl/certs:/app/config/tls'}] + proxyEnv %}
+{% endif %}
+{% endif %}
+
+#---------------------------------------
+
+# Repository GitLab DSO de la zone
+dsoZoneRepo: "{{ dsoZoneRepo }}"
+
+# Nom court de la zone
+zoneName: "{{ zone.name }}"
+
+argocd:
+  configs:
+    cm:
+      url: "https://{{ zone.domain }}"
+
+  server:
+{% if zone.proxy is defined %}
+    env:
+      {{ proxyEnv | to_nice_yaml(indent=2, width=10000, sort_keys=False) | trim | indent(width=6) }}
+{% endif %}
+    ingress:
+      hostname: "{{ zone.domain }}"
+      extraTls:
+        - hosts:
+          - "{{ zone.domain }}"
+          secretName: {{ dsc.ingress.tls.tlsSecret.name }}
+
+  applicationSet:
+{% if zone.proxy is defined %}
+    extraEnv:
+      {{ proxyEnv | to_nice_yaml(indent=2, width=10000, sort_keys=False) | trim | indent(width=6) }}
+{% endif %}
+    ingress:
+      hostname: "appset.{{ zone.domain }}"
+      extraTls:
+        - hosts:
+          - "appset.{{ zone.domain }}"
+          secretName: {{ dsc.ingress.tls.tlsSecret.name }}
+
+{% if zone.proxy is defined %}
+  controller:
+    env:
+      {{ proxyEnv | to_nice_yaml(indent=2, width=10000, sort_keys=False) | trim | indent(width=6) }}
+
+  repoServer:
+    env:
+      {{ repoServerEnv | to_nice_yaml(indent=2, width=10000, sort_keys=False) | trim | indent(width=6) }}
+{% endif %}

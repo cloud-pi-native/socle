@@ -1,0 +1,29 @@
+{% set infra = zone.infra | default({}) %}
+{% set infra_project = infra.project | default(dsc.argocdInfra.projectName) %}
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: "{{ dsc.global.gitOps.envName }}-{{ zone.name }}-zone"
+spec:
+  project: {{ infra_project }}
+  revisionHistoryLimit: 3
+  source:
+    repoURL: {{ dsc.global.gitOps.repo.url }}
+    targetRevision: {{ dsc.global.gitOps.repo.revision }}
+    path: "{{ dest_rel_path }}"
+    plugin:
+      env:
+        - name: AVP_SECRET
+          value: vault-plugin-secret
+        - name: HELM_ARGS
+          value: -f values.yaml -f zone-{{ zone.name }}-values.yaml
+  destination:
+    {{ zone.destination | to_nice_yaml | indent(width=4) }}
+  syncPolicy:
+    # automated: {}
+    #   selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+      - ServerSideApply=true

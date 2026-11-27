@@ -94,7 +94,7 @@
     vault_pod: "{{ dsc_name }}-vault-0"
 
 - name: Join and unseal other nodes
-  when: vault_values.vault.server.ha.enabled
+  when: dsc.vault['values'].get('server', {}).get('ha', {}).get('enabled', true)
   ansible.builtin.include_tasks: join_and_unseal_node.yml
   loop: "{{ range(1, 3) | list }}" # nodes index 1 and 2
   loop_control:

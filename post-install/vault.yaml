@@ -6,20 +6,10 @@
     post_conf_job: true
     argo_infra_ns_check:
       failed: true
-    gitops_local_repo: /tmp
   tasks:
     - name: Import socle-config role
       ansible.builtin.import_role:
         name: socle-config
-
-    - name: Get vault_values
-      ansible.builtin.include_role:
-        name: gitops/rendering-apps-files
-      vars:
-        envs:
-          - name: "{{ dsc_name }}"
-            apps:
-              - argocd_app: "vault"
 
     - name: Import vault role
       ansible.builtin.import_role:

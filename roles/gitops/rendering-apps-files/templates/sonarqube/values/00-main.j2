@@ -33,7 +33,14 @@ sonarqube:
   
   prometheusExporter:
     enabled: {{ dsc.global.metrics.enabled }}
-  
+{% if not dsc.global.offline and dsc.sonarqube.chartVersion | string is version('2026.5.0', '<') %}
+    # Charts < 2026.5 download the javaagent from repo1.maven.org with "curl -s" (no --fail):
+    # an HTTP error (e.g. 429 rate limiting) is silently written to the jar and SonarQube
+    # then fails to start. Use the Google mirror of Maven Central instead.
+    # Charts >= 2026.5 download it from GitHub Releases with --fail and need no override.
+    downloadURL: https://maven-central.storage-download.googleapis.com/maven2/io/prometheus/jmx/jmx_prometheus_javaagent/0.17.2/jmx_prometheus_javaagent-0.17.2.jar
+{% endif %}
+
   # Enable podMonitor now with GitOps deployment :)
   prometheusMonitoring:
     podMonitor:

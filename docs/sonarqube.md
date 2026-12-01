@@ -34,6 +34,11 @@ Ne pas surcharger `community.buildNumber` dans `sonarqube.values` : le plugin de
 
 Quand les métriques sont activées (`global.metrics.enabled`), le chart met le javaagent Prometheus dans `SONAR_WEB_JAVAOPTS` et `SONAR_CE_JAVAOPTS`. Ces variables **remplacent** les tailles de heap par défaut de SonarQube : chaque JVM prend alors la taille par défaut de Java (1/4 de la limite mémoire du conteneur). C'est déjà le cas avec le chart `10.8.1`.
 
+Téléchargement du javaagent Prometheus (mode en ligne) :
+
+- Charts antérieurs à `2026.5` : le chart télécharge le jar 0.17.2 depuis `repo1.maven.org` avec `curl -s`, sans `--fail`. Une erreur HTTP, par exemple un 429 de limitation de débit, est alors écrite dans le jar, et SonarQube ne démarre plus. Le socle pointe donc `prometheusExporter.downloadURL` vers le miroir Google de Maven Central.
+- Charts `2026.5` et suivants : le chart télécharge le jar 1.6.0 depuis GitHub Releases avec `--fail`. Le socle ne surcharge rien.
+
 ### Mode hors-ligne
 
 Pour chaque version déployée, le miroir indiqué par `sonarqube.pluginDownloadUrl` doit contenir les trois jars de plugins et `sonarqube-webapp-<version>.zip`, c'est-à-dire le `sonarqube-webapp.zip` du plugin de branches, renommé. Le registre d'images doit fournir `busybox:1.37` et l'image `sonarqube:<buildNumber>-community` de chaque étape.

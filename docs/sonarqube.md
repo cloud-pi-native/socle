@@ -28,7 +28,7 @@ Ne pas surcharger `community.buildNumber` dans `sonarqube.values` : le plugin de
 - `community.buildNumber` : la version de SonarQube de la table ci-dessus.
 - Plugin de branches (tiers, non supporté par SonarSource) :
   - le jar est un `-javaagent`, déclaré par `sonar.web.javaAdditionalOpts` et `sonar.ce.javaAdditionalOpts`. Ces propriétés s'ajoutent aux options par défaut, contrairement à `jvmOpts` et `jvmCeOpts`, dépréciés ;
-  - l'interface web du plugin remplace `/opt/sonarqube/web` : un init container (`download-webapp`, non-root, sans `chown`) la dépose dans un `emptyDir`.
+  - l'interface web du plugin remplace `/opt/sonarqube/web` : un init container (`download-webapp`, image `curlimages/curl`, non-root, sans `chown`) la dépose dans un `emptyDir`. Il passe par le proxy de la DSC (`proxy.enabled`), comme l'installation des plugins : le `wget` de BusyBox ne sait pas tunneler HTTPS à travers un proxy.
 - Le jar, le `-javaagent` et la webapp du plugin de branches ont la même version, tirée de la table.
 - Mitigation CVE-2026-114938 : `-XX:-UseBASE64Intrinsics` est ajouté à `sonar.web.javaAdditionalOpts`, `sonar.ce.javaAdditionalOpts` et `sonar.search.javaAdditionalOpts`, comme dans le rendu historique (`jvmOpts`, `jvmCeOpts`). À conserver tant que le JDK de l'image n'est pas corrigé.
 
@@ -41,7 +41,7 @@ Téléchargement du javaagent Prometheus (mode en ligne) :
 
 ### Mode hors-ligne
 
-Pour chaque version déployée, le miroir indiqué par `sonarqube.pluginDownloadUrl` doit contenir les trois jars de plugins et `sonarqube-webapp-<version>.zip`, c'est-à-dire le `sonarqube-webapp.zip` du plugin de branches, renommé. Le registre d'images doit fournir `busybox:1.37` et l'image `sonarqube:<buildNumber>-community` de chaque étape.
+Pour chaque version déployée, le miroir indiqué par `sonarqube.pluginDownloadUrl` doit contenir les trois jars de plugins et `sonarqube-webapp-<version>.zip`, c'est-à-dire le `sonarqube-webapp.zip` du plugin de branches, renommé. Le registre d'images doit fournir `curlimages/curl:8.11.0` (déjà utilisée par le chart) et l'image `sonarqube:<buildNumber>-community` de chaque étape.
 
 ## Montée de version
 

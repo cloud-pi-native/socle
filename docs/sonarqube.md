@@ -29,6 +29,11 @@ Ne pas surcharger `community.buildNumber` dans `sonarqube.values` : le plugin de
 - Plugin de branches (tiers, non supporté par SonarSource) :
   - le jar est un `-javaagent`, déclaré par `sonar.web.javaAdditionalOpts` et `sonar.ce.javaAdditionalOpts`. Ces propriétés s'ajoutent aux options par défaut, contrairement à `jvmOpts` et `jvmCeOpts`, dépréciés ;
   - l'interface web du plugin remplace `/opt/sonarqube/web` : un init container (`download-webapp`, image `curlimages/curl`, non-root, sans `chown`) la dépose dans un `emptyDir`. Il passe par le proxy de la DSC (`proxy.enabled`), comme l'installation des plugins : le `wget` de BusyBox ne sait pas tunneler HTTPS à travers un proxy.
+  - Son UID dépend de `global.platform`, comme pour les autres conteneurs du chart (`10-platform.j2`) :
+    - `openshift` : ni `runAsUser` ni `runAsGroup`. La SCC `restricted-v2` attribue l'UID de la plage du namespace et refuse un UID fixe : avec `runAsUser: 1000`, le pod SonarQube n'est pas créé (`FailedCreate` sur le StatefulSet, `unable to validate against any security context constraint`).
+    - `kubernetes` : `runAsUser: 1000` et `runAsGroup: 0`. L'image curl déclare un utilisateur nommé (`curl_user`), que `runAsNonRoot` ne peut pas vérifier sans UID numérique.
+
+    Un pod de test lancé avec un compte administrateur passe la SCC `privileged` : pour valider ce point, il faut regarder les événements du StatefulSet après la synchronisation.
 - Le jar, le `-javaagent` et la webapp du plugin de branches ont la même version, tirée de la table.
 - Mitigation CVE-2026-114938 : `-XX:-UseBASE64Intrinsics` est ajouté à `sonar.web.javaAdditionalOpts`, `sonar.ce.javaAdditionalOpts` et `sonar.search.javaAdditionalOpts`, comme dans le rendu historique (`jvmOpts`, `jvmCeOpts`). À conserver tant que le JDK de l'image n'est pas corrigé.
 
@@ -70,9 +75,20 @@ Le serveur peut rester sur les étapes intermédiaires juste le temps de la migr
 ### Pour chaque étape
 
 1. Poser `sonarqube.chartVersion` dans la DSC, faire le render, puis synchroniser l'application SonarQube dans Argo CD. Le StatefulSet est recréé : aucun redémarrage manuel n'est nécessaire.
-2. Le job post-install déclenche la migration du schéma (`/api/system/migrate_db`), puis attend l'état du serveur (`/api/system/status`). La migration peut aussi être lancée à la main depuis `<url SonarQube>/setup`.
-3. Vérifier que `/api/system/status` renvoie `UP` et que l'interface s'affiche. Comme le plugin de branches remplace l'interface web, un échec de l'init container `download-webapp` se voit au démarrage du pod.
-4. Vérifier la connexion SSO et la présence des trois plugins, aux versions de la table, dans l'administration.
+
+   Le render lit la DSC sur le cluster du contexte kube courant. Quand la DSC est gérée par Argo CD (`apps/global/templates/dsc.yaml` du dépôt GitOps), il faut donc :
+   1. pousser la modification de la DSC, puis synchroniser l'application `global` ;
+   2. **attendre que la DSC du cluster porte la nouvelle valeur** avant de lancer le render :
+
+      ```sh
+      kubectl get dsc conf-dso -o jsonpath='{.spec.sonarqube.chartVersion}'
+      ```
+
+   Un render lancé trop tôt garde l'ancien chart sans erreur, et réécrit `dsc.yaml` sans la `chartVersion`.
+2. Sur OpenShift, si le pod `sonarqube-sonarqube-0` n'apparaît pas, regarder les événements `FailedCreate` du StatefulSet : un refus de la SCC y est décrit.
+3. Le job post-install déclenche la migration du schéma (`/api/system/migrate_db`), puis attend l'état du serveur (`/api/system/status`). La migration peut aussi être lancée à la main depuis `<url SonarQube>/setup`.
+4. Vérifier que `/api/system/status` renvoie `UP` et que l'interface s'affiche. Comme le plugin de branches remplace l'interface web, un échec de l'init container `download-webapp` se voit au démarrage du pod.
+5. Vérifier la connexion SSO et la présence des trois plugins, aux versions de la table, dans l'administration.
 
 À la fin, lancer une analyse de branche et une analyse de MR avec un scanner Java 21.
 

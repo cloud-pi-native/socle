@@ -71,8 +71,11 @@ sonarqube:
       image: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#image | jsonPath {.repository.docker}>/curlimages/curl:8.11.0
       securityContext:
         runAsNonRoot: true
+{% if dsc.global.platform != "openshift" %}
+        # OpenShift assigns the UID from the namespace range (restricted-v2 SCC rejects a fixed one).
         runAsUser: 1000
         runAsGroup: 0
+{% endif %}
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
         capabilities:

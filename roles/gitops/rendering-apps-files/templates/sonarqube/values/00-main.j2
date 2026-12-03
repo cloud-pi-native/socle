@@ -68,7 +68,7 @@ sonarqube:
       mountPath: /opt/sonarqube/web
   extraInitContainers:
     - name: download-webapp
-      image: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#image | jsonPath {.repository.docker}>/busybox:1.37
+      image: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#image | jsonPath {.repository.docker}>/curlimages/curl:8.11.0
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -87,11 +87,21 @@ sonarqube:
       volumeMounts:
         - name: webapp
           mountPath: /web
+{% if dsc.proxy.enabled and not dsc.global.offline %}
+      # The webapp is downloaded from GitHub: same proxy as the chart's plugin install.
+      env:
+        - name: http_proxy
+          value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.httpProxy}>
+        - name: https_proxy
+          value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.httpsProxy}>
+        - name: no_proxy
+          value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.noProxy}>
+{% endif %}
       command:
         - sh
         - -c
         - >-
-          wget -O /web/.sonarqube-webapp.zip {% if dsc.global.offline %}{{ dsc.sonarqube.pluginDownloadUrl }}/sonarqube-webapp-{{ sonarqube_build.branchPluginVersion }}.zip{% else %}https://github.com/mc1arke/sonarqube-community-branch-plugin/releases/download/{{ sonarqube_build.branchPluginVersion }}/sonarqube-webapp.zip{% endif %} &&
+          curl -fsSL{% if dsc.global.offline %} --insecure{% endif %} -o /web/.sonarqube-webapp.zip {% if dsc.global.offline %}{{ dsc.sonarqube.pluginDownloadUrl }}/sonarqube-webapp-{{ sonarqube_build.branchPluginVersion }}.zip{% else %}https://github.com/mc1arke/sonarqube-community-branch-plugin/releases/download/{{ sonarqube_build.branchPluginVersion }}/sonarqube-webapp.zip{% endif %} &&
           unzip -o /web/.sonarqube-webapp.zip -d /web &&
           rm -f /web/.sonarqube-webapp.zip
 {% else %}

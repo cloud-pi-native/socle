@@ -42,6 +42,9 @@ gitlabrunner:
 {% if dsc.global.metrics.enabled %}
   metrics:
     enabled: true
+    # scraped by the serviceMonitor below: avoid a second scrape via pod annotations (chart >= 0.95)
+    prometheusAnnotations:
+      enabled: false
     serviceMonitor:
       enabled: true
   

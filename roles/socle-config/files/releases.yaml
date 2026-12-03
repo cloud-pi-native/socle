@@ -42,7 +42,7 @@ spec:
     chartVersion: "3.6.1"
   gitlabrunner:
     # https://gitlab.com/gitlab-org/charts/gitlab-runner/-/tags
-    chartVersion: "0.94.3"
+    chartVersion: "0.95.2"
   global:
     backup:
       vault:

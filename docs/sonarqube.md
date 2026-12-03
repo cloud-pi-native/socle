@@ -84,6 +84,8 @@ Le serveur peut rester sur les étapes intermédiaires juste le temps de la migr
       kubectl get dsc conf-dso -o jsonpath='{.spec.sonarqube.chartVersion}'
       ```
 
+   3. après le render, **vérifier le diff GitOps avant de synchroniser SonarQube** : `apps/sonarqube/Chart.yaml` porte la version cible (chart et dépendance `sonarqube`), `dsc.yaml` contient `sonarqube.chartVersion`, et rien d'autre que `apps/sonarqube` et `dsc.yaml` ne change. Sinon, ne pas committer : la DSC n'était pas à jour au moment du render.
+
    Un render lancé trop tôt garde l'ancien chart sans erreur, et réécrit `dsc.yaml` sans la `chartVersion`.
 2. Sur OpenShift, si le pod `sonarqube-sonarqube-0` n'apparaît pas, regarder les événements `FailedCreate` du StatefulSet : un refus de la SCC y est décrit.
 3. Le job post-install déclenche la migration du schéma (`/api/system/migrate_db`), puis attend l'état du serveur (`/api/system/status`). La migration peut aussi être lancée à la main depuis `<url SonarQube>/setup`.

@@ -112,7 +112,7 @@ keycloakx:
         paths:
           - path: /
             pathType: Prefix
-{% if dsc.global.environment == "production" %}
+{% if dsc.keycloakx.adminIngressBlocked | default(true) %}
           - path: /admin/
             pathType: Prefix
             serviceName: forbidden

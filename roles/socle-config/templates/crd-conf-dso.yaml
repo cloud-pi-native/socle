@@ -1406,6 +1406,12 @@ spec:
                     providerDownloadUrl:
                       description: Provider's download Url.
                       type: string
+                    adminIngressBlocked:
+                      default: true
+                      description: |
+                        Blocks /admin/ (admin console and admin REST API) and /realms/<managementRealm>/
+                        on the Keycloak (keycloakx) ingress. In-cluster access through the Service is unaffected.
+                      type: boolean
                     managementRealm:
                       description: Keycloak (keycloakx) management realm.
                       type: string

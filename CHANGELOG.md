@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.16.0](https://github.com/cloud-pi-native/socle/compare/v4.15.1...v4.16.0) (2026-12-04)
+
+
+### Features
+
+* **gitlabrunner:** upgrade chart 0.95.2 (runner 19.6.2) ([b5ccbae](https://github.com/cloud-pi-native/socle/commit/b5ccbae0d203c713018520a768881b8f8a79e5c1))
+* **keycloakx:** add adminIngressBlocked to block /admin ingress ([4b3e255](https://github.com/cloud-pi-native/socle/commit/4b3e2552417d797d4763011890a80d778a9c73b9))
+* **sonarqube:** pin Community Build per chart series and support 26.10 ([ac5af2e](https://github.com/cloud-pi-native/socle/commit/ac5af2e0f1a0b7a494838ae36b3d7a77ece7d51e))
+* **sonarqube:** render Community Build values for chart &gt;= 2025.6.0 ([c7273cc](https://github.com/cloud-pi-native/socle/commit/c7273cced6efe8e3f5f685b26fcbb2e0c032090e))
+
+
+### Bug Fixes
+
+* **sonarqube:** download the branch plugin webapp with curl through the proxy ([f213e97](https://github.com/cloud-pi-native/socle/commit/f213e97b86a5ddb53e5151c644f02ee229ff89f1))
+* **sonarqube:** download the JMX javaagent from the Google Maven mirror for charts &lt; 2026.5 ([70f7f6f](https://github.com/cloud-pi-native/socle/commit/70f7f6fb111ad4c40bc482c730a0088bf9d34c9c))
+* **sonarqube:** let OpenShift assign the download-webapp init container UID ([aa7539d](https://github.com/cloud-pi-native/socle/commit/aa7539d095c5b8491dc86b182ba0bb181f1dd110))
+
 ## [4.15.1](https://github.com/cloud-pi-native/socle/compare/v4.15.0...v4.15.1) (2026-11-24)
 
 

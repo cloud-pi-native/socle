@@ -1412,6 +1412,13 @@ spec:
                         Blocks /admin/ (admin console and admin REST API) and /realms/<managementRealm>/
                         on the Keycloak (keycloakx) ingress. In-cluster access through the Service is unaffected.
                       type: boolean
+                    passkeysEnabled:
+                      default: true
+                      description: |
+                        Enables passkeys (WebAuthn passwordless with conditional UI) on the application realm.
+                        Passkeys stay optional: users register one from the account console, nothing is enforced.
+                        Set it to false to hide passkey sign-in from the login forms.
+                      type: boolean
                     managementRealm:
                       description: Keycloak (keycloakx) management realm.
                       type: string

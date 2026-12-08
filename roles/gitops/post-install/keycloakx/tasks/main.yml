@@ -409,6 +409,53 @@
     - "{{ dsc.keycloakx.managementRealm }}"
     - "{{ dsc.keycloakx.applicationRealm }}"
 
+# The keycloak_realm module of the job image (community.general 10.x) has no
+# WebAuthn options, so the passwordless policy is set through the admin API.
+- name: Configure passkeys on application realm
+  vars:
+    passkeys_enabled: "{{ dsc.keycloakx.passkeysEnabled | default(true) | bool }}"
+    passkeys_policy: >-
+      {{
+        {'webAuthnPolicyPasswordlessPasskeysEnabled': passkeys_enabled}
+        | combine({'webAuthnPolicyPasswordlessUserVerificationRequirement': 'required'} if passkeys_enabled else {})
+      }}
+  block:
+    - name: Get Keycloak API token for passkeys configuration
+      ansible.builtin.uri:
+        url: "{{ keycloak_auth_url }}/realms/{{ dsc.keycloakx.managementRealm }}/protocol/openid-connect/token"
+        method: POST
+        status_code: [200, 202]
+        validate_certs: "{{ dsc.exposedCA.type == 'none' }}"
+        return_content: true
+        body: username={{ keycloak_admin }}&password={{ keycloak_admin_password }}&grant_type=password&client_id=admin-cli
+      register: kc_passkeys_token
+      no_log: true
+
+    - name: Get application realm representation
+      ansible.builtin.uri:
+        url: "{{ keycloak_auth_url }}/admin/realms/{{ dsc.keycloakx.applicationRealm }}"
+        method: GET
+        headers:
+          Authorization: bearer {{ kc_passkeys_token.json.access_token }}
+        validate_certs: "{{ dsc.exposedCA.type == 'none' }}"
+        return_content: true
+      register: kc_app_realm
+      no_log: true
+
+    - name: Update passwordless WebAuthn policy
+      when: kc_app_realm.json | combine(passkeys_policy) != kc_app_realm.json
+      ansible.builtin.uri:
+        url: "{{ keycloak_auth_url }}/admin/realms/{{ dsc.keycloakx.applicationRealm }}"
+        method: PUT
+        status_code: [200, 204]
+        body_format: json
+        headers:
+          Authorization: bearer {{ kc_passkeys_token.json.access_token }}
+        validate_certs: "{{ dsc.exposedCA.type == 'none' }}"
+        body: "{{ kc_app_realm.json | combine(passkeys_policy) }}"
+      changed_when: true
+      no_log: true
+
 - name: Set GitLab OIDC provider fact
   block:
     - name: Get Gitlab client secret

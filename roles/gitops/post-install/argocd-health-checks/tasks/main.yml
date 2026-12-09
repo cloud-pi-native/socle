@@ -1,0 +1,146 @@
+---
+# Collect the health checks Console projects declare as labeled ConfigMaps on
+# every cluster Argo CD deploys to, and publish them in the
+# `resource.customizations` key of argocd-cm (hot reloaded by Argo CD).
+# Socle health checks stay as split keys
+# (resource.customizations.health.<group>_<kind>): Argo CD gives them precedence
+# and this job never touches them.
+
+- name: Get argocd-cm
+  kubernetes.core.k8s_info:
+    kind: ConfigMap
+    namespace: "{{ argocd_health_checks_namespace }}"
+    name: argocd-cm
+  register: hc_argocd_cm
+
+- name: Get Argo CD Applications
+  kubernetes.core.k8s_info:
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    namespace: "{{ argocd_health_checks_namespace }}"
+  register: hc_applications
+
+- name: Get Argo CD cluster secrets
+  kubernetes.core.k8s_info:
+    kind: Secret
+    namespace: "{{ argocd_health_checks_namespace }}"
+    label_selectors:
+      - argocd.argoproj.io/secret-type=cluster
+  register: hc_cluster_secrets
+  no_log: true
+
+- name: Get the cache of remote collections
+  kubernetes.core.k8s_info:
+    kind: ConfigMap
+    namespace: "{{ argocd_health_checks_namespace }}"
+    name: "{{ argocd_health_checks_cache }}"
+  register: hc_cache
+
+- name: Collect, decide and publish
+  vars:
+    hc_cache_initial: "{{ (hc_cache.resources | first | default({})).data | default({}) }}"
+  block:
+    - name: Init cache data
+      ansible.builtin.set_fact:
+        hc_cache_data: "{{ hc_cache_initial }}"
+
+    - name: Create a private directory for cluster credentials
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: argocd-hc
+      register: hc_tmpdir
+
+    - name: Prepare cluster connections
+      ansible.builtin.include_tasks: prepare-cluster.yml
+      loop: "{{ hc_cluster_secrets.resources }}"
+      loop_control:
+        loop_var: hc_secret
+        label: "{{ hc_secret.metadata.name }}"
+
+    - name: Collect labeled ConfigMaps on the Argo CD cluster
+      kubernetes.core.k8s_info:
+        kind: ConfigMap
+        label_selectors:
+          - "{{ argocd_health_checks_label }}=true"
+      register: hc_local_cms
+
+    - name: Init collected list
+      ansible.builtin.set_fact:
+        hc_collected: >-
+          {{ hc_local_cms.resources
+             | map('community.general.dict_kv', 'configmap')
+             | map('combine', {'cluster': {'name': 'in-cluster', 'server': 'https://kubernetes.default.svc', 'local': true}})
+             | list }}
+
+    - name: Collect labeled ConfigMaps on remote clusters
+      ansible.builtin.include_tasks: collect-remote.yml
+      loop: "{{ hc_clusters | default([]) }}"
+      loop_control:
+        loop_var: hc_cluster
+        label: "{{ hc_cluster.name }}"
+
+    - name: Drop clusters removed from Argo CD from the cache
+      ansible.builtin.set_fact:
+        hc_cache_data: >-
+          {{ hc_cache_data | dict2items
+             | selectattr('key', 'in', hc_clusters | default([]) | map(attribute='name') | list)
+             | items2dict }}
+
+    - name: Save the cache of remote collections
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: "{{ argocd_health_checks_cache }}"
+            namespace: "{{ argocd_health_checks_namespace }}"
+          data: "{{ hc_cache_data }}"
+      when: hc_cache_data != hc_cache_initial or (hc_cache.resources | length) == 0
+
+    - name: Select health checks
+      ansible.builtin.set_fact:
+        hc_result: >-
+          {{ hc_collected | cpn_select_health_checks(
+               hc_applications.resources,
+               argocd_health_checks_reserved_groups + argocd_health_checks_extra_reserved_groups,
+               hc_argocd_cm.resources[0].data | default({}),
+               argocd_health_checks_namespace,
+               argocd_health_checks_status_annotation,
+               argocd_health_checks_max_lua_size) }}
+
+    - name: Show decisions
+      ansible.builtin.debug:
+        msg: "{{ item.cluster }} {{ item.namespace }}/{{ item.name }}: {{ item.status }}"
+      loop: "{{ hc_result.decisions }}"
+      loop_control:
+        label: "{{ item.namespace }}/{{ item.name }}"
+
+    - name: Publish project health checks in argocd-cm
+      kubernetes.core.k8s:
+        state: patched
+        kind: ConfigMap
+        namespace: "{{ argocd_health_checks_namespace }}"
+        name: argocd-cm
+        merge_type: merge
+        # An empty result removes the key (JSON merge patch with null).
+        definition: >-
+          {{ {'data': {'resource.customizations': hc_result.customizations or none}} }}
+      when: >-
+        (hc_argocd_cm.resources[0].data | default({})).get('resource.customizations', '')
+        != hc_result.customizations
+
+    - name: Write the decision back on each ConfigMap
+      ansible.builtin.include_tasks: annotate.yml
+      loop: "{{ hc_result.decisions }}"
+      loop_control:
+        loop_var: hc_decision
+        label: "{{ hc_decision.cluster }} {{ hc_decision.namespace }}/{{ hc_decision.name }}"
+      when: hc_decision.current != hc_decision.status
+
+  always:
+    - name: Remove cluster credentials
+      ansible.builtin.file:
+        path: "{{ hc_tmpdir.path }}"
+        state: absent
+      when: hc_tmpdir.path is defined

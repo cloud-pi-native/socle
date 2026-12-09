@@ -1,0 +1,37 @@
+---
+- name: List labeled ConfigMaps on {{ hc_cluster.name }}
+  kubernetes.core.k8s_info:
+    host: "{{ hc_cluster.server }}"
+    api_key: "{{ hc_cluster.api_key | default(omit) }}"
+    ca_cert: "{{ hc_cluster.ca_cert | default(omit) }}"
+    client_cert: "{{ hc_cluster.client_cert | default(omit) }}"
+    client_key: "{{ hc_cluster.client_key | default(omit) }}"
+    validate_certs: "{{ hc_cluster.validate_certs }}"
+    kind: ConfigMap
+    label_selectors:
+      - "{{ argocd_health_checks_label }}=true"
+  register: hc_remote_cms
+  ignore_errors: true
+  no_log: true
+
+- name: Keep what was collected on {{ hc_cluster.name }}
+  ansible.builtin.set_fact:
+    hc_cache_data: >-
+      {{ hc_cache_data | combine({hc_cluster.name: hc_remote_cms.resources
+           | map('cpn_health_check_cache_entry') | list | to_json}) }}
+  when: hc_remote_cms is not failed
+
+- name: Report unreachable cluster {{ hc_cluster.name }}
+  ansible.builtin.debug:
+    msg: >-
+      Cluster {{ hc_cluster.name }} injoignable : réutilisation de la dernière collecte
+      ({{ (hc_cache_data[hc_cluster.name] | default('[]') | from_json) | length }} ConfigMap(s))
+  when: hc_remote_cms is failed
+
+- name: Add ConfigMaps from {{ hc_cluster.name }}
+  ansible.builtin.set_fact:
+    hc_collected: >-
+      {{ hc_collected + (hc_cache_data[hc_cluster.name] | default('[]') | from_json
+         | map('community.general.dict_kv', 'configmap')
+         | map('combine', {'cluster': {'name': hc_cluster.name, 'server': hc_cluster.server, 'local': false}})
+         | list) }}

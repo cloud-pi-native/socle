@@ -8,6 +8,12 @@ dependencies:
   alias: argocd
   version: {{ dsc.argocd.chartVersion }}
   repository: {{ dsc.argocd.helmRepoUrl }}
+{% if (dsc.argocd.projectHealthChecks | default({})).enabled | default(false) %}
+- name: cpn-job
+  alias: cpn-ansible-job
+  version: {{ dsc.cpnAnsibleJob.chartVersion | quote }}
+  repository: {{ dsc.cpnAnsibleJob.helmRepoUrl }}
+{% endif %}
 {% if dsc.global.backup.velero.enabled | default(false) %}
 - name: dso-backup
   alias: dso-backup

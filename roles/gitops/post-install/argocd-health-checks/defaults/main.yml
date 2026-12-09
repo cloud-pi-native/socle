@@ -1,0 +1,37 @@
+---
+# Argo CD namespace (argocd-cm and cluster secrets live here).
+argocd_health_checks_namespace: "{{ dsc.argocd.namespace | default('dso-argocd') }}"
+
+# Label a project ConfigMap must carry to be collected.
+argocd_health_checks_label: argocd.cloud-pi-native.fr/health-check
+
+# Annotation written back on each collected ConfigMap with the decision.
+argocd_health_checks_status_annotation: argocd.cloud-pi-native.fr/health-check-status
+
+# API groups projects can never override: Kubernetes core groups, Argo CD itself
+# and the platform's own resources. Groups already covered by a socle health
+# check (split keys resource.customizations.health.<group>_<kind>) are added at runtime.
+argocd_health_checks_reserved_groups:
+  - ""
+  - apps
+  - batch
+  - autoscaling
+  - policy
+  - argoproj.io
+  - cloud-pi-native.fr
+  - "*.k8s.io"
+  - "*.openshift.io"
+  - cert-manager.io
+  - postgresql.cnpg.io
+  - monitoring.coreos.com
+
+# Extra reserved groups from the DSC (dsc.argocd.projectHealthChecks.reservedGroups).
+argocd_health_checks_extra_reserved_groups: "{{ (dsc.argocd.projectHealthChecks | default({})).reservedGroups | default([]) }}"
+
+# Upper bound for one health.lua, in bytes.
+argocd_health_checks_max_lua_size: 16384
+
+# ConfigMap (in the Argo CD namespace) keeping the last successful collection of
+# each remote cluster, reused when a cluster is unreachable so its health checks
+# are not dropped from argocd-cm.
+argocd_health_checks_cache: argocd-project-health-checks-cache

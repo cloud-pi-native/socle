@@ -1,0 +1,20 @@
+{% set hc = dsc.argocd.projectHealthChecks | default({}) %}
+{% if hc.enabled | default(false) %}
+cpn-ansible-job:
+  job:
+    image:
+      repository: "<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#image | jsonPath {.repository.ghcr}>/cloud-pi-native/git-ansible"
+      tag: "1"
+    command:
+    - /bin/sh
+    - -c
+    - |
+      git clone {{ dsc.global.repoSocle.url }} -b {{ dsc.global.repoSocle.revision }} socle && \
+      cd socle && \
+      ansible-playbook post-install/argocd-health-checks.yaml \
+        -e argocd_health_checks_namespace={{ dsc.argocd.namespace }} \
+        -e '{"argocd_health_checks_extra_reserved_groups": {{ hc.reservedGroups | default([]) | to_json }}}'
+  cronJob:
+    create: true
+    schedule: {{ hc.schedule | default('*/5 * * * *') | quote }}
+{% endif %}

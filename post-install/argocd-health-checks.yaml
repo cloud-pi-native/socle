@@ -1,0 +1,12 @@
+---
+# Publish the Argo CD health checks declared by Console projects.
+# Run by the argocd-health-checks CronJob (dsc.argocd.projectHealthChecks.enabled).
+# Expects argocd_health_checks_namespace (and optionally
+# argocd_health_checks_extra_reserved_groups) as extra vars.
+- name: Argo CD project health checks
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Import argocd-health-checks role
+      ansible.builtin.import_role:
+        name: gitops/post-install/argocd-health-checks

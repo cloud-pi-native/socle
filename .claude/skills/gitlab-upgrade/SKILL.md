@@ -40,7 +40,8 @@ Puis lire les changements upstream et les reporter dans les templates :
    ```sh
    kubectl -n dso-gitlab get gitlab gitlab -o jsonpath='{.spec.chart.version} {.status.phase} {.status.version}{"\n"}'
    kubectl -n dso-gitlab get cluster pg-cluster-gitlab -o jsonpath='{.status.phase} | {.status.image} | lastBackup={.status.lastSuccessfulBackup}{"\n"}'
-   kubectl -n dso-gitlab exec pg-cluster-gitlab-1 -c postgres -- psql -U postgres -d gitlabhq_production -tAc \
+   P=$(kubectl -n dso-gitlab get cluster pg-cluster-gitlab -o jsonpath='{.status.currentPrimary}')
+   kubectl -n dso-gitlab exec $P -c postgres -- psql -U postgres -d gitlabhq_production -tAc \
      "select status, count(*) from batched_background_migrations group by status order by 1;"
    ```
       **Backups CNPG** : comparer `lastSuccessfulBackup` à la date du jour (la condition `LastBackupSucceeded` reste verte même bloquée). Un Backup `velero-triggered-*` resté en `started` sans barman bloque toute la file (vu en hors-prod, 13 jours sans backup) : `kubectl -n dso-gitlab get backup -o json | jq -r '.items[]|select(.status.phase=="started" or (.status.phase|not))|.metadata.name'`. Supprimer l'orphelin + la file (un par un, `while read` : zsh ne découpe pas `$var` et un delete groupé dépasse la limite d’URL du proxy d’accès), puis Backup à la demande et attendre `completed` avant le sync.
@@ -53,6 +54,7 @@ Puis lire les changements upstream et les reporter dans les templates :
    kubectl -n dso-gitlab rollout status deploy/conf-dso-gitlab-operator-controller-manager
    kubectl apply --dry-run=server -f <(kubectl -n dso-gitlab get gitlab gitlab -o json | jq '.spec.chart.version="<chart-version>" | del(.metadata.resourceVersion,.metadata.managedFields,.status,.metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])')
    ```
+   Dès le `set image`, l'auto-sync peut appliquer le CR seul (prod 10/12, 10.5.7 → 10.6.4) : lancer le suivi immédiatement.
    **Ordre impératif avec l'auto-sync** : `git push` → `kubectl -n infra-argo annotate application <env>-dso-gitlab argocd.argoproj.io/refresh=hard --overwrite` → attendre `.status.sync.revision` = nouveau commit → `set image` opérateur → refresh. Si on change l'image avant que la cible Argo soit le nouveau commit, l'auto-sync réapplique l'ancienne révision (opérateur revient à l'ancienne version) ; et si le nouvel opérateur ne supporte plus la version courante du CR, ce sync de l'ancienne révision boucle en `ComparisonError` (webhook) jusqu'à Terminate manuel (vu hors-prod 08/12, 3.6.1→3.6.3).
 4. **Suivi** (Monitor) : CR `Preparing` → jobs `shared-secrets`, `shared-secrets-selfsign`, `migrations-*` → `Running <version>`. Job `migrations-*` en Failed → le supprimer, l'opérateur le relance.
 5. **Webservice/Sidekiq — toujours vérifier** : ils restent souvent à `replicas: 0` après les migrations (vu avec 3.4.2, 3.5.5, 3.5.6 et de nouveau avec 3.6.4 en prod ; avec 3.6.3 ils sont remontés seuls ; l'HPA ne remonte jamais depuis 0). Avec 3.6.4 en hors-prod (09/12 ; formation, elle, scalée à 0 comme d'habitude), l'opérateur les a même **supprimés** pendant les migrations (`object deleted` dans ses logs, HPA conservés) puis recréés seuls à la fin : un deployment absent pendant les migrations n'est pas une anomalie. Pendant ce temps, le hook PostSync `*-cpn-ansible-job` part en CrashLoopBackOff (`Connection refused` sur l'API) : normal, il passe seul une fois webservice prêt (`backoffLimit` 60), ne pas le supprimer. Dès que le job migrations est `Complete` :
@@ -63,11 +65,31 @@ Puis lire les changements upstream et les reporter dans les templates :
    ```
    Démarrage ~10 min (pull ~5 min + boot Rails ~5 min). Le CR peut rester `Preparing` (HPA sidekiq) alors que `Available=True` : sans gravité. Après migration l'HPA monte sidekiq à 3-4 (CPU élevé) ; boot Rails sidekiq ~7 min en hors-prod, la liveness (300 s + 3×60 s) peut le tuer une fois : un restart isolé est normal.
 6. **Vérifications** : `kubectl -n dso-gitlab exec deploy/gitlab-webservice-default -c webservice -- curl -s 'http://localhost:8080/-/readiness?all=1'` tout `ok`, page sign_in 200, ingress `gitlab-webservice-default` présent, `kubectl get gateway,httproute -A | grep -i gitlab` vide, image `v<version>` attendue, pas de pods KAS.
-7. Attendre la fin des background migrations de la nouvelle version avant tout palier suivant.
+7. Attendre la fin des background migrations de la nouvelle version avant tout palier suivant — ou les **finaliser** (ci-dessous).
+8. Un job `gitlab-toolbox-backup-*` démarré avec l'ancienne image avant la montée plante ensuite (`PG::UndefinedColumn`) : le supprimer (avec accord).
 
-Durées observées (hors-prod) : 19.2.8 ~25 min ; 19.5.x ~25-50 min ; 19.6.1→19.6.2 ~25 min (sync → sidekiq prêt), coupure ~15 min. Prod 19.6.1→19.6.3 : migrations ~5 min, webservice/sidekiq remontés à la main, prêts 6 min après le scale ; coupure ~11 min (11:13 → 11:24).
+### Finalisation forcée des background migrations
+
+Rythme normal : un lot toutes les 2 min, migrations en série → des heures sur une grosse table. Avec l'accord de l'utilisateur, finaliser depuis le toolbox de la **nouvelle** version (pod `-l app=toolbox` hors `backup`, il change à chaque palier) : `kubectl cp` du script puis `gitlab-rails runner /tmp/finalize.rb` en arrière-plan, supprimer le fichier ensuite. Prod 10/12 : 19.2 en 6 min (au lieu de ~5 h), 19.5 en 33 s, 19.6 en 3 s, sans coupure.
+```ruby
+$stdout.sync = true
+Gitlab::Database::EachDatabase.each_connection do |conn, db|
+  Gitlab::Database::SharedModel.using_connection(conn) do
+    Gitlab::Database::BackgroundMigration::BatchedMigration.where(status: [0, 1, 4, 5]).order(:id).each do |m|
+      puts "#{Time.now.strftime('%T')} [#{db}] finalize #{m.id} #{m.job_class_name} #{m.table_name}"
+      Gitlab::Database::BackgroundMigration::BatchedMigrationRunner.new(connection: conn)
+        .finalize(m.job_class_name, m.table_name, m.column_name, m.job_arguments)
+      puts "  -> #{m.reload.status_name}"
+    end
+  end
+end
+```
+Vérifier ensuite par SQL : aucun 0/1/4/5.
+
+Durées observées (hors-prod) : 19.2.8 ~25 min ; 19.5.x ~25-50 min ; 19.6.1→19.6.2 ~25 min (sync → sidekiq prêt), coupure ~15 min. Prod dso-prod 10/12 (18.11.15 → 19.2.8 → 19.5.6 → 19.6.3) : migrations 5 min 38 / 5 min 35 / 4 min 10, coupures 8 / 8,5 / 6 min, webservice 4 + sidekiq 2 remontés à la main à chaque palier. Prod 19.6.1→19.6.3 : migrations ~5 min, webservice/sidekiq remontés à la main, prêts 6 min après le scale ; coupure ~11 min (11:13 → 11:24).
 
 ## Après
 
-- `gitlabrunner` : aligner la mineure du runner (`releases.yaml` `spec.gitlabrunner.chartVersion`, commit séparé `feat(gitlabrunner): ...`).
+- `gitlabrunner` : aligner la mineure du runner (`releases.yaml` `spec.gitlabrunner.chartVersion`, commit séparé `feat(gitlabrunner): ...`). Le quota `compute-resources-gitlab` (`limits.ephemeral-storage` 4 Gi) bloque le rolling update du runner → `maxSurge: 0` sur `deploy/gitlab-runner`.
+- Rappeler à l'utilisateur de réactiver les runners s'ils ont été mis en pause.
 - Mettre à jour ce skill avec les nouvelles compatibilités opérateur/chart et tout incident.

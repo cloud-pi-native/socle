@@ -1,11 +1,11 @@
 ---
 name: gitlab-19-upgrade
-description: Upgrade a socle GitLab from 18.11 (chart 9.11.16, operator 3.1.6) to 19.5.6 (chart 10.5.7, operator 3.5.6) — PostgreSQL 16→17 CNPG major upgrade, bundled Redis→Valkey, MinIO→S3, then 19.2.8 and 19.5.6. Use when the user wants to start, resume, or review the GitLab 19 upgrade on any socle environment — invoke as soon as "gitlab" and "19"/"upgrade"/"montée de version" come up together.
+description: Upgrade a socle GitLab from 18.11 (chart 9.11.16, operator 3.1.6) to 19.5.6 (chart 10.5.7, operator 3.5.6) — PostgreSQL 16→17 CNPG major upgrade, bundled Redis→Valkey, MinIO→S3, then 19.2.8 and 19.5.6 (and 19.6.3 via socle v4.16.0). Use when the user wants to start, resume, or review the GitLab 19 upgrade on any socle environment — invoke as soon as "gitlab" and "19"/"upgrade"/"montée de version" come up together.
 ---
 
 # Upgrade GitLab 18.11 → 19.5.6 (socle)
 
-Procédure validée en conditions réelles sur un environnement de hors-prod les 16-17/11/2026, incidents compris.
+Procédure validée en conditions réelles sur un environnement de hors-prod les 16-17/11/2026, puis en **prod le 10/12/2026** (18.11.14 → 19.6.3 dans la journée, ~22 min de coupure cumulée sur les paliers 19.x), incidents compris.
 
 ## Règles de travail (non négociables)
 
@@ -26,6 +26,10 @@ Procédure validée en conditions réelles sur un environnement de hors-prod les
 
 Vérifier d'abord que ces ids sont toujours ceux de `origin/feat/gitlab-19` (la branche a été réécrite plusieurs fois) : `git -C socle log --oneline origin/feat/gitlab-19 -5`. Sinon, recaler par titre de commit.
 
+### Variante appliquée en prod (10/12/2026)
+
+Les commits d'origine `88999be`/`c18d473` ne portent pas le fix checksums S3 (`02f7391`, chart cluster 0.4.0) : les rendre après l'étape PG17 repasse le chart cluster en 0.3.1 et casse l'archivage WAL PG17 sur ECS. En prod, branche locale rebasée (`feat/gitlab-19-prod`) : PG17 + Valkey **avec** `02f7391`, puis un patch **18.11.15** (chart 9.11.17, opérateur 3.1.7 — qui ne supporte plus 9.11.16, même ordre push → révision → `set image`), puis 19.2.8, 19.5.6, et **19.6.3 directement depuis le tag `v4.16.0`** (opérateur 3.6.4). Ne jamais rendre depuis `main`/une release avant d'avoir passé 19.5. Le patch 18.11.x se fait en rolling sans coupure.
+
 Compatibilité : opérateur 3.1.6 → charts 9.11.16/10.0/10.1 ; 3.4.2 → 10.2.8/10.3/10.4 ; 3.5.6 → 10.3.11/10.4.9/10.5.7. Liste exacte : `curl -s https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/raw/<tag>/CHART_VERSIONS`. Chart → GitLab : `appVersion` dans `https://charts.gitlab.io/index.yaml` (10.5.6 = 19.5.5, 10.5.7 = 19.5.6).
 
 ## 0. Pré-checks de l'environnement (lecture seule)
@@ -34,8 +38,9 @@ Compatibilité : opérateur 3.1.6 → charts 9.11.16/10.0/10.1 ; 3.4.2 → 10.2.
 kubectl -n dso-gitlab get gitlab gitlab -o jsonpath='{.spec.chart.version} {.status.phase} {.status.version}{"\n"}'
 kubectl -n dso-gitlab get cluster pg-cluster-gitlab -o jsonpath='{.status.phase} | {.status.image} | lastBackup={.status.lastSuccessfulBackup}{"\n"}'
 kubectl -n dso-gitlab get cluster pg-cluster-gitlab -o jsonpath='{.spec.backup.barmanObjectStore.destinationPath}{"\n"}'
-kubectl -n dso-gitlab exec pg-cluster-gitlab-1 -c postgres -- df -h /var/lib/postgresql/data
-kubectl -n dso-gitlab exec pg-cluster-gitlab-1 -c postgres -- psql -U postgres -d gitlabhq_production -tAc \
+P=$(kubectl -n dso-gitlab get cluster pg-cluster-gitlab -o jsonpath='{.status.currentPrimary}')   # le primaire n'est pas forcément -1 (prod : -4)
+kubectl -n dso-gitlab exec $P -c postgres -- df -h /var/lib/postgresql/data
+kubectl -n dso-gitlab exec $P -c postgres -- psql -U postgres -d gitlabhq_production -tAc \
   "select status, count(*) from batched_background_migrations group by status order by 1;"
 ```
 - Statuts batched migrations : 0 paused, 1 **active**, 3 finished, 4 **failed**, 5 finalizing, 6 finalized. Feu vert = aucun 0/1/4/5. (Ne pas confondre la colonne statut avec un compte.)
@@ -43,6 +48,14 @@ kubectl -n dso-gitlab exec pg-cluster-gitlab-1 -c postgres -- psql -U postgres -
 - Dans le DSC / `dsc.yaml` rendu : `global.bucketPrefix` renseigné ? Sinon **migration MinIO → S3 obligatoire** (§MinIO), avant l'étape 2 (le rendu de l'étape 2 échoue sur l'assert).
 - `global.backup.cnpg.enabled` ? Si oui, l'archive WAL est concernée (§1).
 - Pods qui crashaient déjà avant (ex. `gitlab-runner`) : les noter pour ne pas les imputer à l'upgrade.
+- **Avant chaque palier 19.x** : Backup CNPG à la demande (`pre-gitlab19-<date>`, ~7 min en prod) et attendre `completed`.
+- **Utilisateurs actifs** (les sessions Valkey ne donnent pas l'utilisateur) : requêtes authentifiées des logs webservice :
+  ```sh
+  for p in $(kubectl -n dso-gitlab get pod -l app=webservice -o name); do kubectl -n dso-gitlab logs $p -c webservice --since=15m; done \
+    | grep -o '{.*' | jq -r 'select(.username!=null and .username!="")|.username' | sort | uniq -c | sort -rn
+  ```
+  `root` et `*_bot_*` = automates (console, tokens) ; un `widget.json` toutes les ~4 min = onglet MR resté ouvert, pas une activité réelle.
+- Proposer à l'utilisateur de **mettre les runners en pause** pendant la fenêtre, et lui rappeler de les réactiver à la fin.
 
 ## Étape 0 — JIT off
 
@@ -93,24 +106,30 @@ Avant l'étape 2, chart 9.11 encore en place. Buckets `<prefix>-gitlab-{artifact
    kubectl -n dso-gitlab rollout status deploy/conf-dso-gitlab-operator-controller-manager
    kubectl apply --dry-run=server -f <(kubectl -n dso-gitlab get gitlab gitlab -o json | jq '.spec.chart.version="<10.2.8|10.5.7>" | del(.metadata.resourceVersion,.metadata.managedFields,.status,.metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])')
    ```
-   Ne pas patcher trop tôt : un opérateur qui ne supporte pas la version courante du CR l'ignore (`chart version X not found`).
+   Ne pas patcher trop tôt : un opérateur qui ne supporte pas la version courante du CR l'ignore (`chart version X not found`). Ordre : push → hard refresh Argo → révision cible = nouveau commit (confirmée par l'utilisateur) → `set image`.
+   **L'auto-sync peut appliquer le CR tout seul dès que le nouveau webhook l'accepte** (prod, 19.6.3 : CR en 10.6.4 quelques secondes après le `set image`, sans sync manuel) : démarrer le suivi aussitôt.
+   Forge GitOps en 502 (Argo ne peut pas lire la révision) : après le `set image`, `kubectl -n dso-gitlab patch gitlab gitlab --type=merge -p '{"spec":{"chart":{"version":"<chart>"}}}'`, puis re-sync Argo quand la forge revient (vu en prod, 18.11.15).
 4. Après sync, suivre (Monitor) : CR `Preparing` → jobs `shared-secrets`, `shared-secrets-selfsign`, `migrations-*` → `Running <version>`.
 5. **Webservice/Sidekiq — toujours vérifier, quel que soit l'opérateur** : ils restent à `replicas: 0` après les migrations alors que le CR passe `Running` (log opérateur « restoring Webservice and/or Sidekiq replica counts » sans effet ; l'HPA ne remonte jamais depuis 0). Vu avec 3.4.2 (hors-prod, formation), 3.5.5 (hors-prod) et 3.5.6 (formation). Seule exception observée : 3.5.6 en hors-prod a supprimé puis recréé les Deployments (HPA `FailedGetScale` transitoire). Dès que le job migrations est `Complete` :
    ```sh
    kubectl -n dso-gitlab get deploy gitlab-webservice-default gitlab-sidekiq-all-in-1-v2
-   kubectl -n dso-gitlab scale deploy gitlab-webservice-default --replicas=2
-   kubectl -n dso-gitlab scale deploy gitlab-sidekiq-all-in-1-v2 --replicas=1
+   kubectl -n dso-gitlab scale deploy gitlab-webservice-default --replicas=2   # prod : 4 (HPA min 4)
+   kubectl -n dso-gitlab scale deploy gitlab-sidekiq-all-in-1-v2 --replicas=1  # prod : 2
    ```
+   Confirmé en prod avec 3.4.2, 3.5.6 et 3.6.4 : les deux à 0 à chaque palier. Pendant les migrations, filtrer les anciens jobs (même préfixe `gitlab-migrations-*`) pour ne pas prendre un `Complete` d'un palier précédent.
    Le CR peut rester longtemps en `Preparing` après coup (HPA sidekiq qui ajoute/retire des pods pendant la résorption du backlog) alors que `Available=True` : sans gravité.
    Démarrage ~10 min (pull d'image ~5 min + boot Rails ~5 min). Le CR reste `Preparing` jusqu'à ce que tous les pods sidekiq (HPA ↑) soient prêts.
 6. Vérifier : readiness tout `ok`, sign_in 200, ingress `gitlab-webservice-default` présent, `kubectl get gateway,httproute -A | grep -i gitlab` vide, image `v19.x.y` attendue.
-7. Étape 3 : attendre la fin des background migrations 19.5 (dont « Duo Agent Platform checkpoint »).
+7. **Background migrations : finaliser au lieu d'attendre** (avec l'accord de l'utilisateur). Au rythme normal (un lot / 2 min, migrations en série), `DeduplicatePipelineIids` (19.2, `ci_pipelines`) annonçait ~5 h en prod. Finalisation synchrone depuis le toolbox de la nouvelle version : script du skill `gitlab-upgrade` (§Finalisation forcée). Prod : 19.2 en 6 min, 19.5 (19 migrations) en 33 s, 19.6 en 3 s, sans coupure. Vérifier ensuite par SQL : aucun 0/1/4/5.
+8. **Job backup toolbox en cours pendant la montée** : le cronjob (toutes les 6 h) démarré avec l'image 18.11 plante une fois le schéma 19.x en place (`PG::UndefinedColumn: application_settings…`) et se relance en boucle : il ne peut plus produire de backup cohérent, le supprimer (avec accord). Depuis 4.16 : `concurrencyPolicy: Forbid`, `backoffLimit: 1`.
 
 Durées observées en hors-prod : PG major upgrade ~6 min de coupure ; 19.2.8 ~25 min ; 19.5.x ~25-50 min.
+Durées prod (10/12) : PG major ~3 min ; migrations 19.2.8 5 min 38 / 19.5.6 5 min 35 / 19.6.3 4 min 10 ; coupure 8 min / 8 min 30 / 6 min (webservice remonté immédiatement, premier pod prêt ~2 min 30 après le scale, pull workhorse par nœud).
 
 ## Après
 
-- `gitlabrunner` en 19.x (pas dans la branche).
+- `gitlabrunner` en 19.x : chart 0.95.2 dans v4.16.0, commit GitOps séparé `apps/gitlabrunner/`. **Piège quota** : `compute-resources-gitlab` limite `limits.ephemeral-storage` à 4 Gi (runner 2 Gi + `glexporter-redis` 2 Gi) → le rolling update ne peut pas créer le nouveau pod (`exceeded quota`). Contournement : `maxSurge: 0, maxUnavailable: 1` sur `deploy/gitlab-runner` (patch live en prod, à porter dans le socle).
+- Supprimer sur accord les PVC orphelins `gitlab-minio`, `redis-data-gitlab-redis-master-0`, `data-gitlab-postgresql-0` (vérifier qu'aucun pod ne les monte).
 - Purger les backups PG16 sous `<bucket>/cnpg/pg-cluster-gitlab` après rétention.
 - Mettre à jour ce skill avec tout écart constaté.
 - Palier suivant 19.8 : quand un opérateur supportera le chart 10.8 (chart 10.6+ exige Kubernetes ≥ 1.30).

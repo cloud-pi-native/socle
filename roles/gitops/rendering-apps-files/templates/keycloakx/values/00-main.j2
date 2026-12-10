@@ -59,6 +59,15 @@ keycloakx:
       value: "Ministere<br/>de l'interieur"
     - name: DSFR_THEME_CONTACT_EMAIL
       value: cloudpinative-relations@interieur.gouv.fr
+{% if dsc.proxy.enabled %}
+    # AgentConnect/ProConnect endpoints are only reachable through the proxy
+    - name: HTTP_PROXY
+      value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.httpProxy}>
+    - name: HTTPS_PROXY
+      value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.httpsProxy}>
+    - name: NO_PROXY
+      value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.noProxy}>
+{% endif %}
 
   extraInitContainers: |
     - name: realm-ext-provider

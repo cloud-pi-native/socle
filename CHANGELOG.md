@@ -1,5 +1,69 @@
 # Changelog
 
+## [4.16.0](https://github.com/cloud-pi-native/socle/compare/v4.15.1...v4.16.0) (2026-12-10)
+
+
+### Features
+
+* **gitlabrunner:** upgrade chart 0.95.2 (runner 19.6.2) ([b5ccbae](https://github.com/cloud-pi-native/socle/commit/b5ccbae0d203c713018520a768881b8f8a79e5c1))
+* **gitlab:** upgrade to GitLab 19.6.2 (chart 10.6.3, operator 3.6.3) ([e587d01](https://github.com/cloud-pi-native/socle/commit/e587d01b9e2ae1c3b7fd428a143df93bf2b0157f))
+* **gitlab:** upgrade to GitLab 19.6.3 (chart 10.6.4, operator 3.6.4) ([96c3fd6](https://github.com/cloud-pi-native/socle/commit/96c3fd67ccac0e7cce1ca387ed35649ff97f8643))
+* **keycloakx:** add adminIngressBlocked to block /admin ingress ([4b3e255](https://github.com/cloud-pi-native/socle/commit/4b3e2552417d797d4763011890a80d778a9c73b9))
+* **sonarqube:** pin Community Build per chart series and support 26.10 ([ac5af2e](https://github.com/cloud-pi-native/socle/commit/ac5af2e0f1a0b7a494838ae36b3d7a77ece7d51e))
+* **sonarqube:** render Community Build values for chart &gt;= 2025.6.0 ([c7273cc](https://github.com/cloud-pi-native/socle/commit/c7273cced6efe8e3f5f685b26fcbb2e0c032090e))
+
+
+### Bug Fixes
+
+* **sonarqube:** download the branch plugin webapp with curl through the proxy ([f213e97](https://github.com/cloud-pi-native/socle/commit/f213e97b86a5ddb53e5151c644f02ee229ff89f1))
+* **sonarqube:** download the JMX javaagent from the Google Maven mirror for charts &lt; 2026.5 ([70f7f6f](https://github.com/cloud-pi-native/socle/commit/70f7f6fb111ad4c40bc482c730a0088bf9d34c9c))
+* **sonarqube:** let OpenShift assign the download-webapp init container UID ([aa7539d](https://github.com/cloud-pi-native/socle/commit/aa7539d095c5b8491dc86b182ba0bb181f1dd110))
+
+## [4.15.1](https://github.com/cloud-pi-native/socle/compare/v4.15.0...v4.15.1) (2026-11-24)
+
+
+### Bug Fixes
+
+* **cnpg:** disable default S3 checksums for barman-cloud (cluster chart 0.4.0) ([02f7391](https://github.com/cloud-pi-native/socle/commit/02f7391afcbc4023e07628ca9ab14bcbab2a7d9c))
+
+## [4.15.0](https://github.com/cloud-pi-native/socle/compare/v4.14.1...v4.15.0) (2026-11-24)
+
+
+### Features
+
+* **cnpg:** make the CNPG backup path configurable for every application ([8ab42e2](https://github.com/cloud-pi-native/socle/commit/8ab42e2c3b6ac60572ed892bd78aabf5f1dd5333))
+* **gitlab:** prepare GitLab 19 prerequisites on 18.11 ([8229fc8](https://github.com/cloud-pi-native/socle/commit/8229fc80e9a23fe00dac93fa8882d5f031b252e8))
+* **gitlabrunner:** upgrade chart 0.94.3 (runner 19.5.3) ([65a2e13](https://github.com/cloud-pi-native/socle/commit/65a2e136c7fc4fbc5e14abf33c3957585b676a4f))
+* **gitlab:** upgrade to GitLab 19.6.1 (chart 10.6.1, operator 3.6.1) ([99966e9](https://github.com/cloud-pi-native/socle/commit/99966e9f60ebfe79a15cf9014936355b52d2989a))
+* **keycloakx:** make the CNPG backup path configurable ([1c868c5](https://github.com/cloud-pi-native/socle/commit/1c868c525ac5af4522be0cc4d40b0c410f570141))
+* upgrade gitlab 19.2.8 ([88999be](https://github.com/cloud-pi-native/socle/commit/88999beff422a21ecfbfc02e4829ab498307c9f2))
+* upgrade gitlab 19.5.6 ([c18d473](https://github.com/cloud-pi-native/socle/commit/c18d4734a10e5cb8a297f02f89f2173f90c9add5))
+
+
+### Bug Fixes
+
+* **gitlab:** disable PostgreSQL JIT before the PostgreSQL 17 major upgrade ([3ce8b46](https://github.com/cloud-pi-native/socle/commit/3ce8b46287dc342c74a12c9cddc6efbf070f2581))
+* **gitlab:** make the toolbox backup succeed with external object storage ([d927fbf](https://github.com/cloud-pi-native/socle/commit/d927fbfd78d5191f1ca64efc8c4154c678f4057b)), closes [#1188](https://github.com/cloud-pi-native/socle/issues/1188)
+* **gitlab:** really disable KAS with global.kas.enabled ([0181a0e](https://github.com/cloud-pi-native/socle/commit/0181a0ec902cff34076f869a86da6e85790bc202))
+
+## [4.14.1](https://github.com/cloud-pi-native/socle/compare/v4.14.0...v4.14.1) (2026-11-18)
+
+
+### Bug Fixes
+
+* **security:** mitigate CVE-2026-114938 (Java4Shell) on Keycloak, Nexus and SonarQube ([d8b26c5](https://github.com/cloud-pi-native/socle/commit/d8b26c58957bf8edf86f8809879d819a5b9da9e8))
+
+## [4.14.0](https://github.com/cloud-pi-native/socle/compare/v4.13.0...v4.14.0) (2026-11-04)
+
+
+### Features
+
+* **console:** upgrade dso-ns chart 1.1.6 ([2a6ec79](https://github.com/cloud-pi-native/socle/commit/2a6ec79a9b152519a0b2fca88b1a5e70ef3c5162))
+* **gitlab:** use external S3 storage when bucketPrefix is set ([3c96ddb](https://github.com/cloud-pi-native/socle/commit/3c96ddba59009094f10fca92ab0f961e2ad17261))
+* upgrade gitlab 18.11.13 ([f74b021](https://github.com/cloud-pi-native/socle/commit/f74b021089ec34e14fb5beb5e7df8f25c40ce827))
+* upgrade gitlab 18.11.14 ([b85217f](https://github.com/cloud-pi-native/socle/commit/b85217f483e55b56bb3c3f3167b3610fe87f2ffa))
+* upgrade gitlab 18.8.10 ([5458f72](https://github.com/cloud-pi-native/socle/commit/5458f72da8612a109eeaf3c366cc063e06d6b9dc))
+
 ## [4.13.0](https://github.com/cloud-pi-native/socle/compare/v4.12.1...v4.13.0) (2026-10-15)
 
 

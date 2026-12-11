@@ -92,8 +92,31 @@ gitlab:
       cron:
         enabled: {{ dsc.global.backup.gitlab.enabled }}
 {% if dsc.global.backup.gitlab.enabled %}
+{#
+  With external object storage (bucketPrefix), backup-utility copies every bucket object by object
+  before building the tar. The artifacts bucket is too large and changes too fast for that
+  (objects expiring mid-copy make s3cmd fail with NoSuchKey): skip it by default.
+#}
+{% set gitlab_backup_external_storage = (dsc.global.bucketPrefix | default('', true) | trim) != '' %}
         schedule: "{{ dsc.global.backup.gitlab.cron }}"
-        extraArgs: "{{ dsc.global.backup.gitlab.extraArgs | default('') }}"
+{% if dsc.global.backup.gitlab.extraArgs is defined %}
+        extraArgs: "{{ dsc.global.backup.gitlab.extraArgs }}"
+{% else %}
+        extraArgs: "{{ '--skip artifacts' if gitlab_backup_external_storage else '' }}"
+{% endif %}
+        # A long backup must not be killed by the next schedule, nor retried from scratch in a loop.
+        concurrencyPolicy: Forbid
+        backoffLimit: {{ dsc.global.backup.gitlab.backoffLimit | default(1) }}
+{% if gitlab_backup_external_storage %}
+        # Backup temporary data on a dedicated ephemeral volume instead of the node disk (emptyDir).
+        persistence:
+          enabled: true
+          useGenericEphemeralVolume: true
+          size: {{ dsc.global.backup.gitlab.tmpVolumeSize | default('30Gi') }}
+{% endif %}
+{% endif %}
+{# Chart 10 requires a backup object storage config for the toolbox, even when backups are disabled #}
+{% if dsc.global.backup.gitlab.enabled or (dsc.global.bucketPrefix | default('', true) | trim) %}
       objectStorage:
         config:
           secret: gitlab-backup
@@ -101,8 +124,19 @@ gitlab:
 {% endif %}
 
 global:
+  kas:
+    enabled: false
+  redis:
+    host: gitlab-valkey
+    port: 6379
+    auth:
+      enabled: true
+      secret: gitlab-valkey
+      key: password
   psql:
-    serviceName: pooler-pg-cluster-gitlab-rw
+    # Chart 10 requires global.psql.host (serviceName was only used for the bundled PostgreSQL).
+    # Same resolved host as before: <serviceName>.<release namespace>.svc
+    host: pooler-pg-cluster-gitlab-rw.{{ dsc.gitlab.namespace }}.svc
     port: 5432
     database: gitlabhq_production
     username: gitlab
@@ -115,11 +149,6 @@ global:
     domain: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#rootDomain>
     registry:
       name: gitlab-registry.example.com
-{# TODO: remove minio once external S3 buckets are available on all platforms #}
-{% if not (dsc.global.bucketPrefix | default('', true) | trim) %}
-    minio:
-      name: "{{ dsc_name }}-minio.<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#rootDomain>"
-{% endif %}
     kas:
       name: "{{ dsc_name }}-kas.<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#rootDomain>"
 {% if gitlab_domain %}
@@ -155,4 +184,7 @@ prometheus:
   install: false
 
 postgresql:
+  install: false
+
+redis:
   install: false

@@ -18,15 +18,6 @@ spec:
     subDomain: infra-argocd
     helmRepoUrl: https://argoproj.github.io/argo-helm
     values: {}
-  awx:
-    installEnabled: false
-    namespace: dso-awx
-    subDomain: awx
-    helmRepoUrl: https://ansible-community.github.io/awx-operator-helm
-    repoSocle:
-      url: https://github.com/cloud-pi-native/socle.git
-      revision: main
-    values: {}
   certmanager:
     installEnabled: false
     helmRepoUrl: https://charts.jetstack.io
@@ -48,6 +39,7 @@ spec:
     helmRepoUrl: https://cloud-pi-native.github.io/helm-charts
     cnpg:
       imageName: cloudnative-pg/postgresql:16.2
+      backupPath: cnpg
     values: {}
   cpnAnsibleJob:
     helmRepoUrl: https://cloud-pi-native.github.io/helm-charts
@@ -62,7 +54,18 @@ spec:
     insecureCI: false
     pvcGitalySize: 50Gi
     cnpg:
-      imageName: cloudnative-pg/postgresql:16.2
+      # GitLab 19 requires PostgreSQL 17 (CNPG in-place major upgrade on imageName change).
+      # Same distribution and flavor as the former 16.2 image (bullseye, with barman-cloud):
+      # CNPG major upgrades require the same OS. Sync the JIT-off change before this one.
+      imageName: cloudnative-pg/postgresql:17.11-system-bullseye
+      # PostgreSQL 17 archive: the PG16 timelines in /cnpg are incompatible with the upgraded cluster
+      backupPath: cnpg-pg17
+    valkey:
+      # External Redis-compatible store: the bundled Redis was removed from GitLab chart 10 (GitLab 19)
+      # https://github.com/valkey-io/valkey-helm
+      helmRepoUrl: https://valkey.io/valkey-helm/
+      pvcSize: 5Gi
+      values: {}
     values: {}
   gitlabCatalog:
     catalogRepoUrl: https://github.com/cloud-pi-native/gitlab-ci-catalog.git
@@ -139,6 +142,7 @@ spec:
       enabled: false
     cnpg:
       imageName: cloudnative-pg/postgresql:16.2
+      backupPath: cnpg
     values: {}
   keycloakx:
     installEnabled: true
@@ -155,6 +159,7 @@ spec:
     providerDownloadUrl: https://github.com/InseeFr/Keycloak-FranceConnect/releases/download/7.5.0/keycloak-franceconnect-7.5.0.jar
     cnpg:
       imageName: cloudnative-pg/postgresql:16.2
+      backupPath: cnpg
     managementRealm: master
     applicationRealm: dso
     usersGitOpsEnabled: false
@@ -216,6 +221,7 @@ spec:
     postgresPvcSize: 5Gi
     cnpg:
       imageName: cloudnative-pg/postgresql:16.2
+      backupPath: cnpg
     values: {}
   tests:
     installEnabled: false

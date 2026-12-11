@@ -177,79 +177,6 @@ spec:
                     - admin
                     - installEnabled
                   type: object
-                awx:
-                  description: Configuration for AWX.
-                  properties:
-                    installEnabled:
-                      default: true
-                      description: Specifies whether we should install AWX instance.
-                      type: boolean
-                    namespace:
-                      description: The namespace for AWX.
-                      type: string
-                    subDomain:
-                      description: The subdomain for AWX.
-                      type: string
-                    domain:
-                      description: The domain for AWX.
-                      type: string
-                    chartVersion:
-                      description: AWX Operator helm chart version (e.g., "2.19.1").
-                      type: string
-                    repoSocle:
-                      type: object
-                      description: Configuration for the socle Git repository used by Ansible jobs for post-installation tasks.
-                      properties:
-                        url:
-                          type: string
-                          description: URL of the socle Git repository containing the Awx post-installation Ansible playbook.
-                        revision:
-                          type: string
-                          description: Branch, tag, or commit hash of the Git repository to clone for Ansible jobs.
-                    defaultAwxVersion:
-                      description: |
-                        AWX default version related to chartVersion is required only
-                        when use_private_registry is true (e.g., "24.6.1").
-                      type: string
-                    values:
-                      description: |
-                        You can merge customs values for awx, it will be merged with roles/awx/tasks/main.yaml
-                        See https://artifacthub.io/packages/helm/awx-operator/awx-operator
-                      type: object
-                      default: {}
-                      x-kubernetes-preserve-unknown-fields: true
-                    postgresPvcSize:
-                      description: Size for postgres' pvc
-                      type: string
-                      default: 10Gi
-                    helmRepoUrl:
-                      description: AWX helm repository url.
-                      type: string
-                    cnpg:
-                      description: Configuration for cnpg clusters.
-                      type: object
-                      properties:
-                        mode:
-                          description: Determines whether cnpg clusters should be deployed with as a primary cluster (initb from scratch) or replica cluster (initdb from external source).
-                          default: primary
-                          type: string
-                          enum:
-                            - primary
-                            - replica
-                            - restore
-                        exposed:
-                          description: Whether or not the cnpg cluster should be exposed via NodePort.
-                          type: boolean
-                          default: false
-                        nodePort:
-                          description: NodePort used to expose the cnpg cluster instance.
-                          type: string
-                        connectionParameters:
-                          description: Connection parameters used for replication, it should contains 'connectionParameters', 'sslKey', 'sslCert', 'sslRootCert' (see. https://cloudnative-pg.io/documentation/1.18/bootstrap/#bootstrap-from-a-live-cluster-pg_basebackup)
-                          type: string
-                  required:
-                    - installEnabled
-                  type: object
                 argocdInfra:
                   description: Configuration for Argo CD infrastructure instance that will be used to deploy everything else.
                   properties:
@@ -433,6 +360,11 @@ spec:
                       description: Configuration for cnpg clusters.
                       type: object
                       properties:
+                        backupPath:
+                          description: |
+                            Path, inside the backup S3 bucket, of the CNPG WAL archive and base backups (default "cnpg").
+                            Must point to an empty or same-timeline archive: change it after a restore (recovery) or a PostgreSQL major upgrade.
+                          type: string
                         imageName:
                           description: Name of the container image, supporting both tags (`<image>:<tag>`) and digests for deterministic and repeatable deployments (`<image>:<tag>@sha256:<digestValue>`). See. https://cloudnative-pg.io/documentation/1.24/operator_capability_levels/#override-of-operand-images-through-the-crd
                           type: string
@@ -550,11 +482,36 @@ spec:
                       description: Configuration for cnpg clusters.
                       type: object
                       properties:
+                        backupPath:
+                          description: |
+                            Path, inside the backup S3 bucket, of the CNPG WAL archive and base backups (default "cnpg-pg17").
+                            Must point to an empty or same-timeline archive: change it after a restore (recovery) or a PostgreSQL major upgrade.
+                          type: string
                         imageName:
                           description: Name of the container image, supporting both tags (`<image>:<tag>`) and digests for deterministic and repeatable deployments (`<image>:<tag>@sha256:<digestValue>`). See. https://cloudnative-pg.io/documentation/1.24/operator_capability_levels/#override-of-operand-images-through-the-crd
                           type: string
                         values:
                           description: Extra helm values for CNPG cluster. See https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/values.yaml
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                    valkey:
+                      description: |
+                        Valkey (Redis-compatible store) deployed as a dependency of the GitLab app.
+                        The bundled Redis was removed from the GitLab chart 10 (GitLab 19).
+                      type: object
+                      properties:
+                        chartVersion:
+                          description: Valkey chart version (https://github.com/valkey-io/valkey-helm).
+                          type: string
+                        helmRepoUrl:
+                          description: Valkey Helm repository URL.
+                          type: string
+                        pvcSize:
+                          description: Size for Valkey persistent volume.
+                          type: string
+                        values:
+                          description: |
+                            Extra helm values for Valkey. See https://github.com/valkey-io/valkey-helm/blob/main/valkey/values.yaml
                           type: object
                           x-kubernetes-preserve-unknown-fields: true
                   required:
@@ -979,7 +936,18 @@ spec:
                               type: string
                               default: "30d"
                             extraArgs:
-                              description: String of arguments to pass to the backup utility.
+                              description: |
+                                String of arguments to pass to the backup utility.
+                                When unset and the object storage is external (global.bucketPrefix), defaults to "--skip artifacts":
+                                the artifacts bucket is too large and changes too fast to be copied by the toolbox. Set it to "" to include artifacts.
+                              type: string
+                            backoffLimit:
+                              description: Number of retries of a failed toolbox backup job (default 1).
+                              type: integer
+                            tmpVolumeSize:
+                              description: |
+                                Size of the ephemeral volume holding the toolbox backup temporary data, used when the object storage
+                                is external (global.bucketPrefix). Defaults to 30Gi.
                               type: string
                           type: object
                         dsoBackup:
@@ -1218,6 +1186,11 @@ spec:
                       description: Configuration for cnpg clusters.
                       type: object
                       properties:
+                        backupPath:
+                          description: |
+                            Path, inside the backup S3 bucket, of the CNPG WAL archive and base backups (default "cnpg").
+                            Must point to an empty or same-timeline archive: change it after a restore (recovery) or a PostgreSQL major upgrade.
+                          type: string
                         imageName:
                           description: Name of the container image, supporting both tags (`<image>:<tag>`) and digests for deterministic and repeatable deployments (`<image>:<tag>@sha256:<digestValue>`). See. https://cloudnative-pg.io/documentation/1.24/operator_capability_levels/#override-of-operand-images-through-the-crd
                           type: string
@@ -1433,6 +1406,12 @@ spec:
                     providerDownloadUrl:
                       description: Provider's download Url.
                       type: string
+                    adminIngressBlocked:
+                      default: true
+                      description: |
+                        Blocks /admin/ (admin console and admin REST API) and /realms/<managementRealm>/
+                        on the Keycloak (keycloakx) ingress. In-cluster access through the Service is unaffected.
+                      type: boolean
                     managementRealm:
                       description: Keycloak (keycloakx) management realm.
                       type: string
@@ -1459,6 +1438,11 @@ spec:
                       description: Configuration for cnpg clusters.
                       type: object
                       properties:
+                        backupPath:
+                          description: |
+                            Path, inside the backup S3 bucket, of the CNPG WAL archive and base backups (default "cnpg").
+                            Must point to an empty or same-timeline archive: change it after a restore (recovery) or a PostgreSQL major upgrade.
+                          type: string
                         imageName:
                           description: Name of the container image, supporting both tags (`<image>:<tag>`) and digests for deterministic and repeatable deployments (`<image>:<tag>@sha256:<digestValue>`). See. https://cloudnative-pg.io/documentation/1.24/operator_capability_levels/#override-of-operand-images-through-the-crd
                           type: string
@@ -1742,6 +1726,11 @@ spec:
                       description: Configuration for cnpg clusters.
                       type: object
                       properties:
+                        backupPath:
+                          description: |
+                            Path, inside the backup S3 bucket, of the CNPG WAL archive and base backups (default "cnpg").
+                            Must point to an empty or same-timeline archive: change it after a restore (recovery) or a PostgreSQL major upgrade.
+                          type: string
                         imageName:
                           description: Name of the container image, supporting both tags (`<image>:<tag>`) and digests for deterministic and repeatable deployments (`<image>:<tag>@sha256:<digestValue>`). See. https://cloudnative-pg.io/documentation/1.24/operator_capability_levels/#override-of-operand-images-through-the-crd
                           type: string

@@ -33,7 +33,14 @@ sonarqube:
   
   prometheusExporter:
     enabled: {{ dsc.global.metrics.enabled }}
-  
+{% if not dsc.global.offline and dsc.sonarqube.chartVersion | string is version('2026.5.0', '<') %}
+    # Charts < 2026.5 download the javaagent from repo1.maven.org with "curl -s" (no --fail):
+    # an HTTP error (e.g. 429 rate limiting) is silently written to the jar and SonarQube
+    # then fails to start. Use the Google mirror of Maven Central instead.
+    # Charts >= 2026.5 download it from GitHub Releases with --fail and need no override.
+    downloadURL: https://maven-central.storage-download.googleapis.com/maven2/io/prometheus/jmx/jmx_prometheus_javaagent/0.17.2/jmx_prometheus_javaagent-0.17.2.jar
+{% endif %}
+
   # Enable podMonitor now with GitOps deployment :)
   prometheusMonitoring:
     podMonitor:
@@ -42,15 +49,77 @@ sonarqube:
       labels: {{ dsc.global.metrics.additionalLabels }}
 {% endif %}
   
-  jvmOpts: "-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-1.23.0.jar=web"
-  jvmCeOpts: "-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-1.23.0.jar=ce"
-  
+{% if dsc.sonarqube.chartVersion | string is version('2025.6.0', '>=') %}
+  # SonarQube Community Build (chart >= 2025.x: disabled by default, otherwise the image tag is a Server edition)
+  # buildNumber pinned by the socle (vars/main.yaml): the branch plugin must match the SonarQube version exactly
+  community:
+    enabled: true
+    buildNumber: "{{ sonarqube_build.buildNumber }}"
+
+  # Branch plugin (not supported by SonarSource): javaagent + webapp replaced at /opt/sonarqube/web
+  # (init container below). Same version for the jar (10-offline.j2), the javaagent and the webapp.
+  # javaAdditionalOpts appends to the defaults, unlike jvmOpts/jvmCeOpts (deprecated, replace the heap defaults).
+  extraVolumes:
+    - name: webapp
+      emptyDir:
+        sizeLimit: 50Mi
+  extraVolumeMounts:
+    - name: webapp
+      mountPath: /opt/sonarqube/web
+  extraInitContainers:
+    - name: download-webapp
+      image: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#image | jsonPath {.repository.docker}>/curlimages/curl:8.11.0
+      securityContext:
+        runAsNonRoot: true
+{% if dsc.global.platform != "openshift" %}
+        # OpenShift assigns the UID from the namespace range (restricted-v2 SCC rejects a fixed one).
+        runAsUser: 1000
+        runAsGroup: 0
+{% endif %}
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests:
+          cpu: 50m
+          memory: 32Mi
+        limits:
+          cpu: 200m
+          memory: 64Mi
+      volumeMounts:
+        - name: webapp
+          mountPath: /web
+{% if dsc.proxy.enabled and not dsc.global.offline %}
+      # The webapp is downloaded from GitHub: same proxy as the chart's plugin install.
+      env:
+        - name: http_proxy
+          value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.httpProxy}>
+        - name: https_proxy
+          value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.httpsProxy}>
+        - name: no_proxy
+          value: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#proxy | jsonPath {.noProxy}>
+{% endif %}
+      command:
+        - sh
+        - -c
+        - >-
+          curl -fsSL{% if dsc.global.offline %} --insecure{% endif %} -o /web/.sonarqube-webapp.zip {% if dsc.global.offline %}{{ dsc.sonarqube.pluginDownloadUrl }}/sonarqube-webapp-{{ sonarqube_build.branchPluginVersion }}.zip{% else %}https://github.com/mc1arke/sonarqube-community-branch-plugin/releases/download/{{ sonarqube_build.branchPluginVersion }}/sonarqube-webapp.zip{% endif %} &&
+          unzip -o /web/.sonarqube-webapp.zip -d /web &&
+          rm -f /web/.sonarqube-webapp.zip
+{% else %}
+  # -XX:-UseBASE64Intrinsics: CVE-2026-114938 (Java4Shell) mitigation until the JDK is patched
+  jvmOpts: "-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-1.23.0.jar=web -XX:-UseBASE64Intrinsics"
+  jvmCeOpts: "-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-1.23.0.jar=ce -XX:-UseBASE64Intrinsics"
+{% endif %}
+
   ## a monitoring passcode needs to be defined in order to get reasonable probe results
   # not setting the monitoring passcode will result in a deployment that will never be ready
   monitoringPasscodeSecretName: "sonar-monitoring-password"
   monitoringPasscodeSecretKey: "monitoring-password"
   
   sonarProperties:
+    sonar.search.javaAdditionalOpts: "-XX:-UseBASE64Intrinsics"
     sonar.auth.oidc.enabled: "true"
     sonar.auth.oidc.allowUsersToSignUp: "true"
     sonar.auth.oidc.autoLogin: "false"
@@ -64,6 +133,11 @@ sonarqube:
     sonar.auth.oidc.issuerUri: "https://<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#domain | jsonPath {.keycloakx}>/realms/{{ dsc.keycloakx.applicationRealm }}"
     sonar.core.serverBaseURL: https://<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#domain | jsonPath {.sonarqube}>
     sonar.plugins.risk.consent: "ACCEPTED"
+{% if dsc.sonarqube.chartVersion | string is version('2025.6.0', '>=') %}
+    # -XX:-UseBASE64Intrinsics: CVE-2026-114938 (Java4Shell) mitigation until the JDK is patched
+    sonar.web.javaAdditionalOpts: "-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-{{ sonarqube_build.branchPluginVersion }}.jar=web -XX:-UseBASE64Intrinsics"
+    sonar.ce.javaAdditionalOpts: "-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-{{ sonarqube_build.branchPluginVersion }}.jar=ce -XX:-UseBASE64Intrinsics"
+{% endif %}
   
   ## Override JDBC values
   ## for external Databases

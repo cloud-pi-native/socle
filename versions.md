@@ -1,16 +1,15 @@
 | Outil                     | Version          | Chart version | Source                                                                                                               |
 | ------------------------- | ---------------- | ------------- | -------------------------------------------------------------------------------------------------------------------- |
 | argocd                    | 3.1.7            | 8.5.6         | [argocd](https://artifacthub.io/packages/helm/argo/argo-cd)                                                          |
-| awx                       | 24.6.1           | 3.2.1         | [awx](https://artifacthub.io/packages/helm/awx-operator-helm/awx-operator)                                           |
 | certmanager               | 1.14.3           | 1.14.3        | [certmanager](https://github.com/cert-manager/cert-manager/releases)                                                 |
-| cloudnativepg.cluster     | N/A              | 0.3.1         | [cluster](https://artifacthub.io/packages/helm/cloudnative-pg/cluster)                                               |
+| cloudnativepg.cluster     | N/A              | 0.4.0         | [cluster](https://artifacthub.io/packages/helm/cloudnative-pg/cluster)                                               |
 | cloudnativepg.operator    | 1.28.0           | 0.27.0        | [cloudnative-pg](https://artifacthub.io/packages/helm/cloudnative-pg/cloudnative-pg)                                 |
-| console                   | 9.\*.\*          | 2.\*.\*       | [console](https://github.com/cloud-pi-native/helm-charts)                                                            |
+| console                   | 9.\*.\*          | 3.\*.\*       | [console](https://github.com/cloud-pi-native/helm-charts)                                                            |
 | cpn-job                   | 1.\*.\*          | 1.\*.\*       | [cpn-job](https://github.com/cloud-pi-native/helm-charts)                                                            |
-| gitlab                    | 18.5.5         | 9.5.5       | [gitlab](https://artifacthub.io/packages/helm/gitlab/gitlab)                                                         |
+| gitlab                    | 19.6.3         | 10.6.4      | [gitlab](https://artifacthub.io/packages/helm/gitlab/gitlab)                                                         |
 | glexporter | 0.5.10           | 0.3.5         | [glexporter](https://github.com/mvisonneau/helm-charts/tree/main/charts/gitlab-ci-pipelines-exporter) |
-| gitlabOperator            | 2.7.1           | 2.7.1        | [gitlabOperator](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tags)                                  |
-| gitlabrunner              | 18.5.0          | 0.82.0        | [gitlabrunner](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/tags)                                            |
+| gitlabOperator            | 3.6.4           | 3.6.4        | [gitlabOperator](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tags)                                  |
+| gitlabrunner              | 19.6.2          | 0.95.2        | [gitlabrunner](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/tags)                                            |
 | grafana                   | 10.4.3           | 1.10.0        | [grafana](https://github.com/grafana/grafana/tags)                                                                   |
 | harbor                    | 2.12.0           | 1.16.0        | [harbor](https://artifacthub.io/packages/helm/harbor/harbor)                                                         |
 | keycloakx                 | 26.7.2           | 7.2.3         | [keycloakx](https://github.com/codecentric/helm-charts/tree/master/charts/keycloakx)                                 |

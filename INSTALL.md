@@ -282,7 +282,7 @@ Voici les liens vers les documentations de chart Helm pour les outils concernés
 - [GitLab](https://gitlab.com/gitlab-org/charts/gitlab)
 - [Harbor](https://github.com/goharbor/harbor-helm)
 - [Keycloak](https://github.com/codecentric/helm-charts/tree/master/charts/keycloakx)
-- [SonarQube](https://github.com/SonarSource/helm-chart-sonarqube)
+- [SonarQube](https://github.com/SonarSource/helm-chart-sonarqube) (options du socle : [docs/sonarqube.md](docs/sonarqube.md))
 - [HashiCorp Vault](https://github.com/hashicorp/vault-helm)
 - [Observatorium](https://github.com/cloud-pi-native/helm-charts/tree/main/charts/observatorium), [Grafana](https://github.com/cloud-pi-native/helm-charts/tree/main/charts/dso-grafana) et [kube-state-metrics](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-state-metrics) (options du socle : [docs/observability.md](docs/observability.md))
 

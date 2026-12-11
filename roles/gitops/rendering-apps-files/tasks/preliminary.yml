@@ -35,7 +35,38 @@
           'meta.helm.sh/release-namespace' in argocd_crd.resources[0].metadata.annotations and
           argocd_crd.resources[0].metadata.annotations['meta.helm.sh/release-namespace'] == "{{ dsc.argocdInfra.namespace }}") | bool }}
 
+# SonarQube Community Build versions (chart >= 2025.6.0)
+
+- name: Set SonarQube Community Build facts
+  when: dsc.sonarqube.chartVersion | string is version('2025.6.0', '>=')
+  vars:
+    sonarqube_chart_series: "{{ (dsc.sonarqube.chartVersion | string).split('.')[:2] | join('.') }}"
+  block:
+    - name: Check that the SonarQube chart series is supported
+      ansible.builtin.assert:
+        that: sonarqube_chart_series in sonarqube_community_builds
+        fail_msg: >-
+          sonarqube.chartVersion {{ dsc.sonarqube.chartVersion }} is not supported: the SonarQube
+          and branch plugin versions are only known for chart series
+          {{ sonarqube_community_builds.keys() | list | join(', ') }}
+          (roles/gitops/rendering-apps-files/vars/main.yaml).
+        quiet: true
+
+    - name: Set sonarqube_build fact
+      ansible.builtin.set_fact:
+        sonarqube_build: "{{ sonarqube_community_builds[sonarqube_chart_series] }}"
+
 # GitLab instance template generation
+
+- name: Check GitLab external object storage
+  when: dsc.gitlab.installEnabled
+  ansible.builtin.assert:
+    that:
+      - dsc.global.bucketPrefix | default('', true) | trim | length > 0
+    fail_msg: >-
+      GitLab chart 10 (GitLab 19) no longer bundles MinIO: set dsc.global.bucketPrefix
+      and migrate the MinIO data to the external S3 buckets before upgrading.
+    quiet: true
 
 - name: Set path fact
   ansible.builtin.set_fact:
@@ -61,6 +92,8 @@
         namespace: "{{ dsc.gitlab.namespace }}"
         annotations:
           argocd.argoproj.io/sync-wave: "5"
+          # The operator webhook otherwise only allows one chart minor at a time (9.11 -> 10.0 -> 10.1 -> 10.2...)
+          gitlab.io/disable-zero-downtime-upgrade: "true"
       spec:
         chart:
           version: "{{ dsc.gitlab.chartVersion }}"

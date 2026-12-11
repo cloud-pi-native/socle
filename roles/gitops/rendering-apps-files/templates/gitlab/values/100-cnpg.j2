@@ -4,6 +4,11 @@ cluster:
   cluster:
     primaryUpdateMethod: restart
     enablePDB: false
+    env:
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
     imageName: "<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#image | jsonPath {.repository.ghcr}>/{{ dsc.gitlab.cnpg.imageName }}"
 {% if dsc.global.imagePullSecrets is defined %}
     imagePullSecrets: {{ dsc.global.imagePullSecrets | to_json }}
@@ -23,6 +28,9 @@ cluster:
   
     postgresql:
       parameters:
+        # JIT off: the PostgreSQL 16.2 binaries used by pg_upgrade during the CNPG major
+        # upgrade need libLLVM-13, absent from the PostgreSQL 17 images. Negligible for GitLab (OLTP).
+        jit: "off"
         max_connections: "300"
         superuser_reserved_connections: "5"
         max_worker_processes: "60"
@@ -37,8 +45,11 @@ cluster:
       enabled: {{ dsc.global.metrics.enabled }}
 
 {% if dsc.global.backup.cnpg.enabled %}
-  backups:       
-    destinationPath: s3://<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#backup | jsonPath {.s3BucketName}>/cnpg
+  backups:
+    # Fresh WAL archive for PostgreSQL 17: after the CNPG major upgrade the cluster restarts on timeline 1,
+    # and the PG16 timeline history files left under /cnpg make new replicas fail
+    # ("requested timeline N is not a child of this server's history").
+    destinationPath: s3://<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#backup | jsonPath {.s3BucketName}>/{{ (dsc.gitlab.cnpg | default({})).backupPath | default('cnpg-pg17') }}
     enabled: true
     endpointURL: <path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#backup | jsonPath {.s3Endpoint}>
     retentionPolicy: 14d

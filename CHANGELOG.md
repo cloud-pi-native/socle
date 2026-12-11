@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.16.1](https://github.com/cloud-pi-native/socle/compare/v4.16.0...v4.16.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **console:** drop legacy server and strangler config after chart v3 ([984457a](https://github.com/cloud-pi-native/socle/commit/984457a8f7f8ea6d4e7756102df2669a4680b20f))
+
 ## [4.16.0](https://github.com/cloud-pi-native/socle/compare/v4.15.1...v4.16.0) (2026-12-10)
 
 

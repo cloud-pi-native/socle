@@ -1,4 +1,4 @@
-{# Restricted Pod Security Standard. securityContext values need observatorium >= 0.6.0 and dso-grafana >= 1.9.0 (ignored by older charts). #}
+{# Restricted Pod Security Standard. securityContext values need observatorium >= 0.6.0 and dso-grafana >= 1.10.0 (ignored by older charts). #}
 observatorium:
   # Applied to the api and gubernator pods. The api image runs as 10000:10000 but the gubernator image sets no USER,
   # so the numeric uid is set explicitly (runAsNonRoot alone would reject it).

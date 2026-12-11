@@ -38,7 +38,7 @@ Exporteur de métriques sur l'état des objets Kubernetes, désactivé par défa
 - **Observatorium** (api, gubernator) : `runAsNonRoot`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false` et `capabilities.drop: [ALL]`.
 - **Reverse proxy nginx** : mêmes réglages. Le système de fichiers racine reste en écriture, nginx écrit dans `/var/cache` et `/tmp`.
 - **grafana-operator** : `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `runAsNonRoot` et `seccompProfile: RuntimeDefault`, fusionnés avec les défauts du chart.
-- Ces réglages demandent `observatorium` 0.6.0 et `dso-grafana` 1.9.0 (versions épinglées dans `releases.yaml`).
+- Ces réglages demandent `observatorium` 0.6.0 et `dso-grafana` 1.10.0 (versions épinglées dans `releases.yaml`).
 
 ## Règles d'alerte
 

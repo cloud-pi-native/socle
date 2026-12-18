@@ -854,25 +854,65 @@ vault:
 
 ## Backups
 
-Selon les possibilités de votre cluster, nous proposons dans la resource `dsc` de configuration différentes options de backup :
-* Backup des namespaces avec Velero.
-* Backup dans un bucket S3 des BDD PostgreSQL déployées via CNPG.
+Le paramètre `global.backup` de la `dsc` active trois types de backup :
+* `cnpg` : backup continu dans S3 des BDD PostgreSQL déployées via CNPG.
+* `vault` : snapshots de Vault dans S3.
+* `velero` : backup Velero des namespaces, orchestré par le chart [dso-backup](https://github.com/cloud-pi-native/helm-charts/tree/main/charts/dso-backup).
 
-Ceci est géré au niveau du paramètre `global.backup`.
-
-Vous pouvez obtenir plus de renseignements sur le paramétrage des champs de backup proposés via les commandes suivantes.
-
-Pour les backups de namespaces avec Velero :
-
-```shell
-kubectl explain dsc.spec.global.backup.velero
-```
-
-Pour les backups S3 des BDD PostgreSQL déployées via CNPG :
+Le détail des champs s'obtient avec `kubectl explain` :
 
 ```shell
 kubectl explain dsc.spec.global.backup.cnpg
+kubectl explain dsc.spec.global.backup.velero
 ```
+
+### Backups Velero (dso-backup)
+
+Prérequis :
+* Velero installé dans le namespace `infra-velero`, avec un `BackupStorageLocation` nommé `velero`.
+* Le [Node Agent](https://velero.io/docs/main/file-system-backup/#install-velero-node-agent) de Velero déployé. Le chart `dso-backup` désactive les snapshots (`snapshotVolumes: false`) et sauvegarde les volumes par le système de fichiers (`defaultVolumesToFsBackup: true`). Sans Node Agent, les données des volumes ne sont pas sauvegardées.
+* Pour les applications en stratégie `cnpg`, un stockage objet CNPG configuré et fonctionnel. Le pre-hook lance un `Backup` CNPG avec `method: barmanObjectStore` et attend qu'il réussisse avant de lancer Velero. Les templates `100-cnpg.j2` ne configurent ce stockage que si `global.backup.cnpg.enabled` vaut `true`, avec le S3 du socle pour les valeurs standard. Activer Velero seul ne suffit pas.
+
+Pour activer ou désactiver, positionnez `global.backup.velero.enabled` dans la `dsc` puis relancez `install-gitops.yaml`. Le playbook lit la `dsc` du cluster. Si elle est synchronisée par Argo CD depuis `apps/global/templates/dsc.yaml`, modifiez ce fichier et attendez la synchronisation avant de relancer le playbook, sinon il réécrit l'ancienne valeur.
+
+Le socle ajoute alors `dso-backup` en dépendance Helm de chaque application (argocd, console, gitlab, global, harbor, keycloakx, nexus, sonarqube, vault). Argo CD le déploie avec l'application. Keycloakx déclare la dépendance mais ne lance aucun backup, car son template fixe `dso-backup.enabled: false`.
+
+Chaque namespace reçoit une CronJob `<app>-backup-cronjob`, lancée tous les jours à minuit (`0 0 * * *`). Chaque exécution :
+1. arrête les workloads listés dans `application.workloads` des values (scale à 0), sauf en stratégie `vault`. Les autres restent démarrés ;
+2. lance le pre-hook de la stratégie ;
+3. crée un `Backup` Velero du namespace, nommé `socle-<app>-<date>` et conservé 14 jours ;
+4. lance le post-hook ;
+5. remet les workloads arrêtés à leur nombre de replicas, même si le backup a échoué. Si cette étape échoue, le script demande une vérification manuelle.
+
+| Stratégie | Applications | Pre-hook |
+| --- | --- | --- |
+| `cnpg` | console, gitlab, harbor, sonarqube | Suspend la réconciliation CNPG et lance un backup CNPG à la demande. Velero exclut les ressources gérées par CNPG. |
+| `vault` | vault | Envoie un snapshot raft dans S3. Le chart n'arrête ni l'injecteur Vault Agent ni le serveur Vault. Il saute les étapes 1 et 5 pour cette stratégie, même si l'injecteur figure dans `application.workloads`. |
+| `resources-only` | argocd, global, nexus | Aucun. argocd et nexus arrêtent quand même leurs workloads, listés ci-dessous. |
+
+Workloads arrêtés à l'étape 1 (`<dsc>` est le nom de la `dsc`) :
+
+| Application | Workloads arrêtés |
+| --- | --- |
+| argocd | Deployments `<dsc>-argocd-applicationset-controller`, `<dsc>-argocd-server`, `<dsc>-argocd-repo-server`, `<dsc>-redis-ha-haproxy`. StatefulSets `<dsc>-argocd-application-controller`, `<dsc>-redis-ha-server`. |
+| console | Deployments `dso-cpn-console-client`, `dso-cpn-console-backend`. |
+| gitlab | Deployments `gitlab-webservice-default`, `gitlab-sidekiq-all-in-1-v2`, `gitlab-gitlab-exporter`, `gitlab-toolbox`. |
+| global | Aucun. |
+| harbor | Deployments `harbor-portal`, `harbor-core`, `harbor-jobservice`, `harbor-registry`. StatefulSets `harbor-trivy`, `harbor-redis`. |
+| nexus | StatefulSet `nexus`. |
+| sonarqube | StatefulSet `sonarqube-sonarqube`. |
+| vault | Aucun. |
+
+Le Node Agent ne copie que les volumes montés par un pod en cours d'exécution ([limites de Velero FSB](https://velero.io/docs/main/file-system-backup/#limitations)). Pour un workload arrêté à l'étape 1, le backup contient donc l'objet PVC sans ses données. Deux applications sont concernées :
+* Nexus. Le StatefulSet `nexus` monte son volume de données (`persistence.enabled: true` dans `nexus/values/00-main.j2`) et le PVC `nexus-data-proxy-cache`. Le backup Nexus contient les objets Kubernetes, pas les dépôts.
+* Harbor, quand `harbor.s3ImageChartStorage.enabled` vaut `false`. Les images sont alors sur le PVC de `harbor-registry`, qui n'est pas copié. Avec le stockage S3, les images sont dans le bucket, que Velero ne sauvegarde pas non plus.
+
+Le socle ne sauvegarde ces données par aucun autre moyen.
+
+Points d'attention :
+* Les applications qui ont des workloads dans le tableau ci-dessus sont indisponibles pendant toute la durée du backup.
+* Toutes les applications lancent leur backup en même temps.
+* Les valeurs de `dso-backup` viennent de `roles/gitops/rendering-apps-files/templates/<app>/values/300-dso-backup.j2`. Une modification faite à la main dans le dépôt GitOps est écrasée au rendu suivant.
 
 ## Offline / air gap
 

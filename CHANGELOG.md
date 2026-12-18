@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.17.0](https://github.com/cloud-pi-native/socle/compare/v4.16.0...v4.17.0) (2026-12-18)
+
+
+### Features
+
+* **gitlab:** upgrade to GitLab 19.6.4 (chart 10.6.5, operator 3.6.5) ([c65906c](https://github.com/cloud-pi-native/socle/commit/c65906c96170e087fdfb267818f8690c4fc5b9fe))
+
+
+### Bug Fixes
+
+* **console:** drop legacy server and strangler config after chart v3 ([984457a](https://github.com/cloud-pi-native/socle/commit/984457a8f7f8ea6d4e7756102df2669a4680b20f))
+
 ## [4.16.0](https://github.com/cloud-pi-native/socle/compare/v4.15.1...v4.16.0) (2026-12-10)
 
 

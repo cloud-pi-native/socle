@@ -760,14 +760,7 @@ keycloakx:
 
 **Attention** : depuis une version 26.6 ou antérieure, ne passez pas directement en 26.7.x ([keycloak/keycloak#51304](https://github.com/keycloak/keycloak/issues/51304)). Montez d'abord en 26.6.4, puis en 26.7.x.
 
-**Attention** : le passage de 26.7.x à 26.8.x (chart 7.4.x) modifie le schéma de la base. Aucun retour en 26.7 n'est ensuite possible, et Keycloak ne supporte pas d'avoir des pods 26.7 et 26.8 dans le même cluster. Procédez donc ainsi :
-
-1. Faites un backup manuel du cluster CNPG (`kubectl cnpg backup pg-cluster-keycloak -n <namespace> --backup-name pre-kc-26-8-manual`) et attendez qu'il soit `completed`.
-2. Désactivez l'auto-sync de l'application `keycloakx`, puis passez le StatefulSet à 0 (`kubectl scale sts -n <namespace> <subDomain> --replicas=0`).
-3. Synchronisez l'application : le premier pod migre la base, puis les autres rejoignent le cluster.
-4. Réactivez l'auto-sync, puis relancez le job de post-configuration Keycloak.
-
-Le SSO est coupé pendant la migration. Le retour arrière se fait par restauration du cluster CNPG, jamais par un downgrade. Depuis la 26.8.2, l'API admin exige le client scope `kc-admin-api`. `admin-cli`, utilisé par le job de post-configuration et par la console, le reçoit automatiquement. Un client d'administration personnalisé doit en revanche se le voir attribuer. Voir le [guide de migration](https://www.keycloak.org/docs/26.8.3/upgrading/).
+**Attention** : le passage de 26.7.x à 26.8.x (chart 7.4.x) modifie le schéma de la base. Aucun retour en 26.7 n'est ensuite possible sans restauration, et les pods 26.7 et 26.8 ne doivent pas tourner en même temps. Suivez la procédure de [docs/keycloakx.md](docs/keycloakx.md) : sauvegardes, arrêt complet de Keycloak avant de publier les manifests 26.8, et retour arrière.
 
 Les tags disponibles sont listés ici : <https://quay.io/repository/keycloak/keycloak?tab=tags>
 

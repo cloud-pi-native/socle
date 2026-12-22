@@ -49,6 +49,11 @@ keycloakx:
       value: "-XX:-UseBASE64Intrinsics"
     - name: KC_LOG_LEVEL
       value: INFO
+    # Since 26.8, the embedded Infinispan node name is random on each start: pin it to the pod name
+    - name: KC_CACHE_EMBEDDED_NODE_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
     - name: KC_HOSTNAME
       value: https://<path:{{ vaultinfra_kv_name }}/data/env/{{ dsc_name }}/apps/global/values#domain | jsonPath {.keycloakx}>
     - name: DSFR_THEME_HOME_URL

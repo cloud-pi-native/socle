@@ -1369,10 +1369,10 @@ spec:
                       description: Keycloak (keycloakx / codecentric) helm repository url.
                       type: string
                     chartVersion:
-                      description: Keycloak (keycloakx / codecentric) chart version (e.g., "7.2.3").
+                      description: Keycloak (keycloakx / codecentric) chart version (e.g., "7.4.1").
                       type: string
                     imageVersion:
-                      description: Keycloak (official quay.io/keycloak/keycloak image) version (e.g., "26.7.2").
+                      description: Keycloak (official quay.io/keycloak/keycloak image) version (e.g., "26.8.3").
                       type: string
                     repoSocle:
                       type: object

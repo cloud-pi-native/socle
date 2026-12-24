@@ -62,7 +62,7 @@ spec:
   keycloakx:
     # https://codecentric.github.io/helm-charts (keycloakx)
     chartVersion: "7.4.1"
-    imageVersion: "26.8.3"
+    imageVersion: "26.8.4"
   keycloakInfra:
     # https://artifacthub.io/packages/helm/bitnami/keycloak
     chartVersion: 24.4.11

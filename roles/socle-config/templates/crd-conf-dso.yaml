@@ -1372,7 +1372,7 @@ spec:
                       description: Keycloak (keycloakx / codecentric) chart version (e.g., "7.4.1").
                       type: string
                     imageVersion:
-                      description: Keycloak (official quay.io/keycloak/keycloak image) version (e.g., "26.8.3").
+                      description: Keycloak (official quay.io/keycloak/keycloak image) version (e.g., "26.8.4").
                       type: string
                     repoSocle:
                       type: object

@@ -98,4 +98,4 @@ Gardez Keycloak à l'arrêt pendant toute la restauration : un pod 26.8 qui dém
 - Depuis la 26.8.1, STARTTLS est obligatoire quand il est activé (`dsc.global.smtp.starttlsEnabled`) : le relais SMTP doit l'annoncer.
 - Depuis la 26.8.0, le nom de nœud Infinispan est aléatoire à chaque démarrage. Le socle le fixe au nom du pod (`KC_CACHE_EMBEDDED_NODE_NAME`).
 
-Voir le [guide de migration Keycloak](https://www.keycloak.org/docs/26.8.3/upgrading/).
+Voir le [guide de migration Keycloak](https://www.keycloak.org/docs/26.8.4/upgrading/).

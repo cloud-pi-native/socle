@@ -755,7 +755,7 @@ La version d'image est gelée via le paramètre `keycloakx.imageVersion` (valeur
 
 ```yaml
 keycloakx:
-  imageVersion: "26.8.3"
+  imageVersion: "26.8.4"
 ```
 
 **Attention** : depuis une version 26.6 ou antérieure, ne passez pas directement en 26.7.x ([keycloak/keycloak#51304](https://github.com/keycloak/keycloak/issues/51304)). Montez d'abord en 26.6.4, puis en 26.7.x.

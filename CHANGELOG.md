@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.17.0](https://github.com/cloud-pi-native/socle/compare/v4.16.0...v4.17.0) (2026-12-24)
+
+
+### Features
+
+* **console:** upgrade cpn-console chart to 3.0.9 (console v10) ([de07970](https://github.com/cloud-pi-native/socle/commit/de079704c8f6573722c410bdc50d7b059229b175))
+* **gitlab:** upgrade to GitLab 19.6.4 (chart 10.6.5, operator 3.6.5) ([c65906c](https://github.com/cloud-pi-native/socle/commit/c65906c96170e087fdfb267818f8690c4fc5b9fe))
+* **keycloakx:** bump Keycloak to 26.8.4 ([dab3220](https://github.com/cloud-pi-native/socle/commit/dab32202fa19bd58ffe2bfbdd3ce9d557a9356e7))
+* **keycloakx:** upgrade Keycloak to 26.8.3 (chart 7.4.1) ([c3f367c](https://github.com/cloud-pi-native/socle/commit/c3f367cb2de4df5163ae2034384f81398a73fa5f))
+
+
+### Bug Fixes
+
+* **console:** drop legacy server and strangler config after chart v3 ([984457a](https://github.com/cloud-pi-native/socle/commit/984457a8f7f8ea6d4e7756102df2669a4680b20f))
+* **keycloakx:** pass the platform proxy to the Keycloak container ([e9aca7e](https://github.com/cloud-pi-native/socle/commit/e9aca7e814d5ed925c758e3062796d998952a669))
+
 ## [4.16.0](https://github.com/cloud-pi-native/socle/compare/v4.15.1...v4.16.0) (2026-12-10)
 
 

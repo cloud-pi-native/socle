@@ -1,0 +1,53 @@
+---
+# Turn an Argo CD cluster secret into connection parameters for kubernetes.core.
+# Only bearer token and client certificate authentication are supported;
+# clusters using exec/AWS/GCP providers are skipped with a warning.
+- name: Read cluster secret {{ hc_secret.metadata.name }}
+  ansible.builtin.set_fact:
+    hc_cfg: "{{ hc_secret.data.config | b64decode | from_json }}"
+    hc_name: "{{ hc_secret.data.name | b64decode }}"
+    hc_server: "{{ hc_secret.data.server | b64decode }}"
+  no_log: true
+
+- name: Skip unsupported cluster {{ hc_secret.metadata.name }}
+  ansible.builtin.debug:
+    msg: "Cluster {{ hc_name }} ignoré : authentification non supportée (bearerToken ou certificat client requis)"
+  when: hc_cfg.bearerToken is not defined and (hc_cfg.tlsClientConfig | default({})).certData is not defined
+
+- name: Register cluster {{ hc_secret.metadata.name }}
+  when: >-
+    hc_server not in ['https://kubernetes.default.svc']
+    and (hc_cfg.bearerToken is defined or (hc_cfg.tlsClientConfig | default({})).certData is defined)
+  no_log: true
+  block:
+    - name: Write cluster CA
+      ansible.builtin.copy:
+        content: "{{ hc_cfg.tlsClientConfig.caData | b64decode }}"
+        dest: "{{ hc_tmpdir.path }}/{{ hc_secret.metadata.name }}-ca.pem"
+        mode: "0600"
+      when: (hc_cfg.tlsClientConfig | default({})).caData is defined
+
+    - name: Write client certificate
+      ansible.builtin.copy:
+        content: "{{ hc_cfg.tlsClientConfig[item.key] | b64decode }}"
+        dest: "{{ hc_tmpdir.path }}/{{ hc_secret.metadata.name }}-{{ item.value }}.pem"
+        mode: "0600"
+      loop: "{{ {'certData': 'cert', 'keyData': 'key'} | dict2items }}"
+      when: (hc_cfg.tlsClientConfig | default({}))[item.key] is defined
+
+    - name: Add cluster connection
+      ansible.builtin.set_fact:
+        hc_clusters: >-
+          {{ hc_clusters | default([]) + [{
+               'name': hc_name,
+               'server': hc_server,
+               'local': false,
+               'api_key': hc_cfg.bearerToken | default(omit),
+               'ca_cert': (hc_tmpdir.path ~ '/' ~ hc_secret.metadata.name ~ '-ca.pem')
+                          if (hc_cfg.tlsClientConfig | default({})).caData is defined else omit,
+               'client_cert': (hc_tmpdir.path ~ '/' ~ hc_secret.metadata.name ~ '-cert.pem')
+                              if (hc_cfg.tlsClientConfig | default({})).certData is defined else omit,
+               'client_key': (hc_tmpdir.path ~ '/' ~ hc_secret.metadata.name ~ '-key.pem')
+                             if (hc_cfg.tlsClientConfig | default({})).keyData is defined else omit,
+               'validate_certs': not ((hc_cfg.tlsClientConfig | default({})).insecure | default(false)),
+             }] }}

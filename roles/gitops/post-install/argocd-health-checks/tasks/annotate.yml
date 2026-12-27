@@ -1,0 +1,26 @@
+---
+# The status annotation lets the project see the outcome in the Argo CD UI
+# (live manifest of its ConfigMap). With server-side diff, an annotation owned
+# by another field manager does not make the Application OutOfSync.
+- name: Set connection for {{ hc_decision.cluster }}
+  ansible.builtin.set_fact:
+    hc_conn: "{{ (hc_clusters | default([]) | selectattr('name', 'equalto', hc_decision.cluster) | first) | default({}) }}"
+  no_log: true
+
+- name: Annotate {{ hc_decision.namespace }}/{{ hc_decision.name }}
+  kubernetes.core.k8s:
+    host: "{{ hc_conn.server | default(omit) }}"
+    api_key: "{{ hc_conn.api_key | default(omit) }}"
+    ca_cert: "{{ hc_conn.ca_cert | default(omit) }}"
+    client_cert: "{{ hc_conn.client_cert | default(omit) }}"
+    client_key: "{{ hc_conn.client_key | default(omit) }}"
+    validate_certs: "{{ hc_conn.validate_certs | default(omit) }}"
+    state: patched
+    kind: ConfigMap
+    namespace: "{{ hc_decision.namespace }}"
+    name: "{{ hc_decision.name }}"
+    merge_type: merge
+    # Dict keys are not templated by Ansible: build the whole definition.
+    definition: >-
+      {{ {'metadata': {'annotations': {argocd_health_checks_status_annotation: hc_decision.status}}} }}
+  ignore_errors: true

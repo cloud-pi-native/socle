@@ -154,6 +154,28 @@ spec:
                     privateGitlabDomain:
                       description: Private Gitlab repository for Argo CD to access.
                       type: string
+                    projectHealthChecks:
+                      description: |
+                        Let Console projects declare Argo CD health checks (raw Lua) for their own
+                        custom resources, as ConfigMaps labeled argocd.cloud-pi-native.fr/health-check=true.
+                        A CronJob collects them on every cluster Argo CD deploys to and publishes them
+                        in argocd-cm. See docs/argocd-project-health-checks.md.
+                      properties:
+                        enabled:
+                          default: false
+                          description: Deploy the CronJob collecting the project health checks.
+                          type: boolean
+                        schedule:
+                          default: "*/5 * * * *"
+                          description: Cron schedule of the collection.
+                          type: string
+                        reservedGroups:
+                          default: []
+                          description: Extra API groups (glob patterns allowed) projects cannot define health checks for.
+                          items:
+                            type: string
+                          type: array
+                      type: object
                     zoneName:
                       description: Name of the zone (multiple clusters) managed by this Argo CD instance.
                       type: string

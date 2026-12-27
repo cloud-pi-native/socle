@@ -1,0 +1,65 @@
+{% if (dsc.argocd.projectHealthChecks | default({})).enabled | default(false) %}
+# RBAC of the job publishing the health checks declared by Console projects
+# (post-install/argocd-health-checks.yaml).
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: project-health-checks
+  namespace: {{ dsc.argocd.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "patch"]
+    resourceNames: ["argocd-cm", "argocd-project-health-checks-cache"]
+  # Creation of the cache ConfigMap ("create" cannot be restricted by resourceNames).
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  # Cluster secrets hold the credentials used to read the projects' ConfigMaps
+  # on every destination cluster. RBAC cannot filter on labels, hence list on secrets.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["list"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: project-health-checks
+  namespace: {{ dsc.argocd.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: project-health-checks
+subjects:
+  - kind: ServiceAccount
+    name: cpn-ansible-job
+    namespace: {{ dsc.argocd.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ dsc_name }}-argocd-project-health-checks
+rules:
+  # List the labeled ConfigMaps of the projects deployed on this cluster and
+  # write the decision back as an annotation.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ dsc_name }}-argocd-project-health-checks
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ dsc_name }}-argocd-project-health-checks
+subjects:
+  - kind: ServiceAccount
+    name: cpn-ansible-job
+    namespace: {{ dsc.argocd.namespace }}
+{% endif %}

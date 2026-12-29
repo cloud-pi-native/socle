@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.17.1](https://github.com/cloud-pi-native/socle/compare/v4.17.0...v4.17.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **console:** upgrade dso-env chart 1.9.8 ([527ffcb](https://github.com/cloud-pi-native/socle/commit/527ffcbf9087028ca489332da7dd2fc54493bb8f))
+
 ## [4.17.0](https://github.com/cloud-pi-native/socle/compare/v4.16.0...v4.17.0) (2026-12-24)
 
 

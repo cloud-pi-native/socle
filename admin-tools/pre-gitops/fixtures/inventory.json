@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "demo-dev-todo", "namespace": "argocd",
+        "labels": {
+          "app.kubernetes.io/managed-by": "dso-console",
+          "dso/project.id": "p1", "dso/environment.id": "e1", "dso/repository.id": "r1"
+        }
+      },
+      "spec": {
+        "project": "demo-dev",
+        "destination": {"name": "test", "namespace": "demo-dev"},
+        "syncPolicy": {"syncOptions": ["CreateNamespace=true"]},
+        "sources": [
+          {
+            "repoURL": "https://git.example.invalid/demo/todo.git",
+            "targetRevision": "main", "path": "chart",
+            "helm": {
+              "valueFiles": ["base.yaml", "$config/dev.yaml", "last.yaml"],
+              "valuesObject": {"replicaCount": 1}
+            }
+          },
+          {"repoURL": "https://git.example.invalid/demo/config.git", "ref": "config", "targetRevision": "v2"}
+        ]
+      },
+      "status": {"sync": {"revisions": ["abc1234", "def5678"]}}
+    }
+  ]
+}

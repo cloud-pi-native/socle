@@ -1,0 +1,10 @@
+{
+  "slug": "demo", "id": "p1", "zone": "default", "argoNamespace": "argocd",
+  "gitlabGroup": "https://git.example.invalid/demo",
+  "environments": [{"name": "dev", "id": "e1", "cluster": "test", "namespace": "demo-dev"}],
+  "repositories": [
+    {"id": "r1", "internalRepoName": "todo"},
+    {"id": "r2", "internalRepoName": "config"}
+  ],
+  "deployments": []
+}

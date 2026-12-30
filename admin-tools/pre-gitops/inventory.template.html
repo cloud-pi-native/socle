@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argo CD migration inventory</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1180px;background:#f4f6f9;color:#162d42;font:15px/1.5 system-ui;padding:30px}
+h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.04em;margin:8px 0}h2{font-size:21px;margin:28px 0 8px}p{margin:6px 0 12px}
+small,.meta{color:#506578;font-size:13px}.meta{font-weight:600;letter-spacing:.04em}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin:22px 0;background:#102e48;color:#e5edf5;border-radius:12px;padding:20px;gap:14px}
+b.num{display:block;color:#9ef0db;font-size:32px;line-height:1.2}
+input,select,button{padding:10px 12px;font:inherit;min-width:0;border:1px solid #b1c2cf;color:inherit;background:white;border-radius:7px}
+button,summary,select{cursor:pointer}input{flex:1}nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+details{margin:8px 0;background:white;border-radius:9px;border:1px solid #d6e0e8;break-inside:avoid}
+summary{overflow-wrap:anywhere;display:grid;grid-template-columns:1.35fr 1fr 1.2fr 1fr 18px;gap:8px;align-items:center;padding:15px}
+summary:after{content:"+";font-size:22px}details[open]>summary:after{content:"−"}summary:hover{background:#edf4fc}
+strong{font-size:16px}article{padding:16px 20px;border-top:1px solid #e2e8ef}
+.ok,.warn{font-weight:600;font-size:13px}.ok{color:#066954}.warn{color:#96420c}
+code{font:13px/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.branch{border-left:2px solid #aebfce;margin:5px 0 10px 10px;padding-left:18px}
+.node{padding:5px 0}.direct{background:#fff2df;padding:10px;border-radius:7px;margin:10px 0}
+@media(max-width:750px){body{padding:14px}.stats,summary{grid-template-columns:1fr 1fr}summary:after{display:none}nav>*{width:100%;flex:auto}}
+@media print{nav{display:none}body{padding:0}}
+</style>
+<main>
+<!-- inventory -->
+</main>
+<script>
+const rows = [...document.querySelectorAll('.project')];
+const query = document.querySelector('#q');
+const type = document.querySelector('#type');
+const expand = document.querySelector('#expand');
+function filter() {
+  const text = query.value.toLowerCase().trim();
+  let count = 0;
+  for (const row of rows) {
+    const matches = !type.value || row.dataset.tags.split('|').includes(type.value);
+    row.hidden = !matches || !row.textContent.toLowerCase().includes(text);
+    if (!row.hidden) count++;
+  }
+  document.querySelector('#count').textContent = count + ' of ' + rows.length + ' projects';
+}
+query.oninput = type.onchange = filter;
+expand.onclick = () => {
+  const open = expand.textContent === 'Expand all';
+  for (const row of rows) row.open = open;
+  expand.textContent = open ? 'Collapse all' : 'Expand all';
+};
+</script>
+</html>

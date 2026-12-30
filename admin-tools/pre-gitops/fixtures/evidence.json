@@ -1,0 +1,30 @@
+{
+  "quotas": {"e1": [{"hard": {"requests.cpu": "2"}, "used": {"requests.cpu": "1500m"}, "extra": {"requests.cpu": "1"}}]},
+  "applications": {
+    "demo-dev-todo": {
+      "targetApplication": {
+        "metadata": {"name": "demo-dev-todo-1234", "finalizers": ["resources-finalizer.argocd.argoproj.io"]},
+        "spec": {
+          "project": "demo-dev-app",
+          "destination": {"name": "test", "namespace": "demo-dev"},
+          "sources": [
+            {
+              "repoURL": "https://git.example.invalid/demo/todo.git",
+              "targetRevision": "main", "path": "chart",
+              "helm": {"valueFiles": ["base.yaml", "$config/dev.yaml", "last.yaml"]}
+            },
+            {"repoURL": "https://git.example.invalid/demo/config.git", "ref": "config", "targetRevision": "v2"}
+          ]
+        }
+      },
+      "current": [
+        {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "todo-db"}},
+        {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"}, "spec": {"selector": {"app": "todo"}}}
+      ],
+      "target": [
+        {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "todo-1234-db"}},
+        {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"}, "spec": {"selector": {"app": "todo-1234"}}}
+      ]
+    }
+  }
+}

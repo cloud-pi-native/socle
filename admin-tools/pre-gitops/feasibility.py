@@ -5,7 +5,8 @@ from collections import Counter
 from uuid import UUID
 
 from analyse import STORAGE, compare_render, quota_checks, unique
-from snapshot import application, repository_key
+from snapshot import application
+from console_mode import generation_mode, reconcile, repo_key
 
 GATES = {
     "versionsVerified": "Confirmer le contrat de déploiement des versions Console et charts installées.",
@@ -71,10 +72,8 @@ def source_mapping(app, project, issue):
     for source in [main, *refs]:
         matches = []
         for repo in repositories:
-            url = repo.get("repoURL")
-            if not url and project.get("gitlabGroup") and repo.get("internalRepoName"):
-                url = project["gitlabGroup"].rstrip("/") + "/" + repo["internalRepoName"] + ".git"
-            if url and repository_key(url) == source["repositoryKey"]:
+            key = repo_key(project, repo)
+            if key and key == source["repositoryKey"]:
                 matches.append(repo)
         if len(matches) != 1 or not unique(repositories, "id", matches[0].get("id")):
             issue("missing", "repository", "Rapprocher chaque URL Git avec un dépôt Console unique.")
@@ -187,6 +186,15 @@ def assess(snapshot, group, console, evidence, simulations, originals):
                 consoleVersion=snapshot["consoleVersion"], chartRevisions=versions, environments=envs,
                 dependencies=dependencies, findings=findings, applications=reports,
                 selectedStrategy=None, canApply=False, phase="analysis")
+    scoped = bool(project and snapshot["zone"] and project.get("zone") == snapshot["zone"]
+                  and project.get("slug") == group["name"] and project.get("argoNamespace") == snapshot["namespace"])
+    mode = generation_mode(project) if scoped else "unknown"
+    plan["consoleMode"] = mode
+    plan["consoleCapturedAt"] = project.get("capturedAt") if scoped else None
+    plan["deploymentCount"] = len(project["deployments"]) if scoped and isinstance(project.get("deployments"), list) else None
+    plan["managedApplications"] = [
+        dict(application=n, environment=e["name"], configuration=reconcile(project, apps[n], mode)[1] if scoped else "unknown")
+        for e in envs for n in e["managed"]]
     if not any(e["direct"] for e in envs):
         plan["classification"] = "no-direct-app"
         return plan
@@ -208,13 +216,14 @@ def assess(snapshot, group, console, evidence, simulations, originals):
     if not project:
         issue("missing", "console", "Fournir le projet Console, ses environnements, dépôts et déploiements de la zone.")
     else:
-        if (not snapshot["zone"] or project.get("zone") != snapshot["zone"] or
-                project.get("slug") != group["name"] or project.get("argoNamespace") != snapshot["namespace"]):
+        if not scoped:
             issue("missing", "zone", "Confirmer projet, zone et namespace Argo CD de l’export Console.")
         if project.get("deployments") != []:
             issue("missing", "deployments", "Vérifier les déploiements existants et exclure les doublons.")
         if Counter(e["name"] for e in project["environments"]) != Counter(e["name"] for e in envs):
             issue("missing", "environments", "Rapprocher tous les environnements de la zone avec la Console.")
+    if mode == "repositories":
+        issue("missing", "repository-mode", "Avant le premier déploiement, vérifier la reprise de tous les dépôts infra dans chaque environnement de la zone.")
     checks = evidence.get("projects", {}).get(pid, {})
     for gate, message in GATES.items():
         if checks.get(gate) is not True:
@@ -247,7 +256,7 @@ def assess(snapshot, group, console, evidence, simulations, originals):
                 {k: c.get(k) for k in ("name", "uid", "volume")} for c in claims]
             if checks.get("claimsReviewed") is not True:
                 issue("missing", "claims", "Rapprocher les PVC et vérifier la restauration des volumes de " + env["name"])
-        if env["managed"] and not project.get("deployments"):
+        if env["managed"] and mode not in ("repositories", "deployments"):
             issue("missing", "managed", "Rapprocher les Applications déjà gérées des déploiements Console de " + env["name"])
         try:
             quota_issues = quota_checks(quotas)
@@ -261,6 +270,18 @@ def assess(snapshot, group, console, evidence, simulations, originals):
             report = dict(name=current, appProject=app["appProject"], sources=app["sources"],
                           policy=app["policy"], resources=app["resources"])
             reports.append(report)
+            console_match, config = reconcile(project, app, mode) if scoped else ("unknown", "unknown")
+            decision = dict(snapshot["counterparts"][current], console=console_match, consoleMode=mode, configuration=config)
+            report["counterpart"] = decision
+            if mode == "repositories":
+                decision["action"] += " Vérifier la reprise de tous les dépôts infra de la zone avant le premier déploiement."
+            if decision["console"] == "existing":
+                decision["action"] = "Déploiement Console repéré pour ce dépôt et cet environnement. Vérifier son périmètre."
+                issue("missing", "existing-deployment", decision["action"])
+            if decision["category"] != "candidate":
+                issue("missing", "match-" + decision["category"], decision["action"])
+            for other, keys in decision["overlaps"].items():
+                issue("missing", "ownership", f"{len(keys)} identités communes avec {other}. Vérifier le suivi réel avant tout retrait.")
             if app["appProject"] not in snapshot["appProjects"]:
                 issue("missing", "project", "Confirmer l’AppProject actuel et ses permissions.")
             if app["health"] != "Healthy" or app["sync"] != "Synced":

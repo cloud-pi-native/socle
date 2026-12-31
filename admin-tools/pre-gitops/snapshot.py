@@ -97,6 +97,18 @@ def snapshot(items, graph, projects, other, review, context, namespace, selector
             apps[app["name"]] = app
         elif item.get("kind") == "AppProject":
             app_projects.append(item["metadata"]["name"])
+    groups = project_rows(projects)
+    edges = [dict(source=node, relation=rel, target=target, evidence=sorted(evidence))
+             for node in sorted(graph.outgoing)
+             for (rel, target), evidence in sorted(graph.outgoing[node].items())]
+    from counterparts import enrich
+    return enrich(dict(schema=SCHEMA, capturedAt=datetime.now(timezone.utc).isoformat(), context=context,
+                namespace=namespace, selector=selector, zone=zone, consoleVersion=version,
+                projects=groups, applications=apps, appProjects=sorted(app_projects),
+                dependencies=edges, other=other, review=review))
+
+
+def project_rows(projects):
     groups = []
     for group in projects:
         envs = []
@@ -105,10 +117,4 @@ def snapshot(items, graph, projects, other, review, context, namespace, selector
             envs.append(dict(name=env, roots=sorted(row["roots"]), direct=row["direct"],
                              managed=row["app"], infrastructure=row["infrastructure"], destinations=destinations))
         groups.append(dict(name=group["name"], projectId=group["projectId"], kind=group["kind"], environments=envs))
-    edges = [dict(source=node, relation=rel, target=target, evidence=sorted(evidence))
-             for node in sorted(graph.outgoing)
-             for (rel, target), evidence in sorted(graph.outgoing[node].items())]
-    return dict(schema=SCHEMA, capturedAt=datetime.now(timezone.utc).isoformat(), context=context,
-                namespace=namespace, selector=selector, zone=zone, consoleVersion=version,
-                projects=groups, applications=apps, appProjects=sorted(app_projects),
-                dependencies=edges, other=other, review=review)
+    return groups

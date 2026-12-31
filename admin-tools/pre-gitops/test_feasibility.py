@@ -134,6 +134,21 @@ class MigrationTests(unittest.TestCase):
             inv.write_text('{"schema":"future"}')
             self.assertNotEqual(subprocess.run(cmd[:-1] + [str(path / "invalid")], cwd=HERE, capture_output=True).returncode, 0)
 
+    def test_repository_gitops_without_direct_app(self):
+        data = self.export()
+        group = data["projects"][0]
+        env = group["environments"][0]
+        env["managed"], env["direct"] = env["direct"], []
+        self.console[0]["repositories"][0].update(isInfra=True, deployPath="chart", deployRevision="main",
+                                                  helmValuesFiles="")
+        plan = assess(data, group, self.console, {}, {}, {})
+        self.assertEqual(plan["classification"], "no-direct-app")
+        self.assertEqual(plan["consoleMode"], "repositories")
+        self.assertEqual(plan["managedApplications"][0]["configuration"], "repository")
+        self.console[0]["zone"] = "other"
+        plan = assess(data, group, self.console, {}, {}, {})
+        self.assertEqual(plan["consoleMode"], "unknown")
+
     def test_namespace_and_zone_scope(self):
         data = self.export()
         data["projects"][0]["environments"][0]["destinations"][0]["naming"] = "legacy"

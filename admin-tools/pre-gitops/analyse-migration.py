@@ -11,6 +11,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from feasibility import assess
+from console_mode import MODES, STATES
+from inventory import replay
+from counterparts import LABELS, decision_report
 from snapshot import SCHEMA, dump, save
 
 LABEL = {"no-direct-app": "Aucune Application directe détectée", "blocked": "Bloqué",
@@ -51,12 +54,22 @@ def resource_evidence(evidence, env_id, data, groups, apps):
         evidence[key][env_id] = values
 
 
+def console_details(plan):
+    yield MODES[plan["consoleMode"]]
+    if plan["deploymentCount"] is not None:
+        yield f"{plan['deploymentCount']} déploiement(s) dans la zone · export Console {plan['consoleCapturedAt'] or 'non daté'}"
+    if plan["consoleMode"] == "repositories":
+        yield "Le premier déploiement remplace la génération par dépôt dans toute la zone du projet. Vérifier chaque environnement."
+    for app in plan["managedApplications"]:
+        yield f"GitOps · {app['application']} · {STATES[app['configuration']]}"
+
+
 def procedure(plan):
     lines = [f"# {plan['project']} · {LABEL[plan['classification']]}", "",
              f"Zone {plan['zone'] or 'à identifier'} · Console {plan['consoleVersion'] or 'inconnue'} · "
              + (", ".join(plan["chartRevisions"]) or "versions des charts à confirmer"), "",
              "Analyse en lecture seule. Aucune stratégie retenue. Aucune bascule autorisée.", "",
-             "## Périmètre", ""]
+             "## Console", "", *["- " + line for line in console_details(plan)], "", "## Périmètre", ""]
     for env in plan["environments"]:
         lines.append(f"- {env['name']} · " + ", ".join(env["direct"] + env["managed"] + env["infrastructure"]))
         for d in env["destinations"]:
@@ -72,6 +85,12 @@ def procedure(plan):
         lines.append(f"- [ ] {f['application'] or 'Zone'} · {f['message']}")
     for app in plan["applications"]:
         lines += ["", "## " + app["name"], "", f"AppProject actuel `{app['appProject']}`.", ""]
+        match = app["counterpart"]
+        lines += [LABELS[match["category"]] + ". " + match["action"], ""]
+        for peer in match["matches"]:
+            lines.append(f"- GitOps `{peer['name']}` · {peer['sync']} · {peer['shared']} identités communes.")
+        for other, shared in match["overlaps"].items():
+            lines.append(f"- Vérifier le suivi des {len(shared)} ressources communes avec `{other}`.")
         if app.get("mapping"):
             lines.append(f"Dépôt Console `{app['mapping']['repositoryId']}` · chemin `{app['mapping']['path']}`.")
         for key, title in (("comparison", "Cible"), ("fullnameOverrideComparison", "Essai fullnameOverride")):
@@ -107,6 +126,11 @@ a{color:#145c85}input{font:inherit;padding:8px;width:95%}strong{color:#944100}</
                    f" · Console {snapshot['consoleVersion'] or 'inconnue'}"),
             '<p>Analyse en lecture seule. Aucune bascule autorisée.</p>',
             '<p>' + ' · '.join(f'{LABEL[k]} ({v})' for k, v in totals.items()) + '</p>']
+    overview["consoleModes"] = Counter(p["consoleMode"] for p in plans)
+    html.append("<p>" + " · ".join(f"{MODES[k]} ({v})" for k, v in overview["consoleModes"].items()) + "</p>")
+    decisions = [a["counterpart"] for p in plans for a in p["applications"]]
+    overview["counterpartCounts"] = decision_report(root, snapshot, decisions)
+    html.append('<p><a href="applications.html">Examiner chaque Application et ses correspondances GitOps</a></p>')
     if snapshot["selector"]:
         html.append("<strong>Inventaire filtré. Vérifier la zone complète.</strong>")
     if snapshot["review"]:
@@ -115,7 +139,7 @@ a{color:#145c85}input{font:inherit;padding:8px;width:95%}strong{color:#944100}</
             html.append("<p>" + escape(r["application"] + " · " + ", ".join(r["reasons"])) + "</p>")
     html.append('<h2>Nombre de projets par constat</h2>')
     html.append("<ul>")
-    for code, count in counts.most_common():
+    for code, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])):
         affected = [p["project"] for p in plans if any(f["code"] == code for f in p["findings"])]
         html.append(f"<li>{count} · {escape(code)} · {escape(', '.join(affected))}</li>")
     html.append("</ul>")
@@ -125,7 +149,8 @@ a{color:#145c85}input{font:inherit;padding:8px;width:95%}strong{color:#944100}</
         folder = Path("projects") / f"{index:03d}-{slug}"
         directory = root / folder
         directory.mkdir(parents=True)
-        summary = {k: plan[k] for k in ("project", "projectId", "classification", "findings")}
+        summary = {k: plan[k] for k in ("project", "projectId", "classification", "findings", "consoleMode",
+                                         "consoleCapturedAt", "deploymentCount", "managedApplications")}
         summary["folder"] = str(folder)
         overview["projects"].append(summary)
         dump(directory / "analysis.json", plan)
@@ -136,7 +161,8 @@ a{color:#145c85}input{font:inherit;padding:8px;width:95%}strong{color:#944100}</
         if plan.get("proposals"):
             dump(directory / "proposed-deployments.json", plan["proposals"])
         html.append(f'<details><summary>{escape(plan["project"])} · {LABEL[plan["classification"]]}'
-                    f' · {len(plan["applications"])} Application(s) directe(s)</summary><article>')
+                    f' · {len(plan["applications"])} Application(s) directe(s) · {MODES[plan["consoleMode"]]}</summary><article>')
+        html.extend("<p>" + escape(line) + "</p>" for line in console_details(plan))
         for f in plan["findings"]:
             html.append('<p>' + escape(f"{f['application'] or 'Zone'} · {f['code']} · {f['message']}") + '</p>')
         for filename in sorted(directory.iterdir()):
@@ -170,11 +196,16 @@ def main():
         snapshot = read(args.inventory)
         if snapshot.get("schema") != SCHEMA:
             parser.error("Format inconnu. Relancer inventory.py avec --export.")
+        replay(snapshot)
         groups = [g for g in snapshot["projects"] if args.all or args.project in (g["projectId"], g["name"])]
         if not args.all and len(groups) != 1:
             parser.error("Projet absent ou ambigu. Vérifier le nom ou l’identifiant.")
         console = read(args.console)
         if isinstance(console, dict):
+            if "schema" in console and (console["schema"] != "socle.console/v1" or not snapshot["zone"]
+                                        or console.get("zone") != snapshot["zone"]
+                                        or console.get("argoNamespace") != snapshot["namespace"]):
+                parser.error("Vérifier le format, la zone et le namespace Argo CD de l’export Console.")
             console = console.get("projects", [console] if console else [])
         evidence = read(args.evidence)
         for env_id, filename in args.resources:

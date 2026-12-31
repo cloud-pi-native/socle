@@ -6,6 +6,8 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from counterparts import LABELS
+
 KINDS = ("Fully legacy", "Mixed", "GitOps workloads", "Infrastructure only")
 
 
@@ -18,10 +20,12 @@ def status(value):
     return f'<span class="{style}">{escape(value)}</span>'
 
 
-def write_report(path, context, namespace, selector, graph, projects, other, review, items):
+def write_report(path, context, namespace, selector, graph, projects, other, review, items, snapshot):
     apps = {a["metadata"]["name"]: a for a in items if a.get("kind") == "Application"}
     project_count = sum(a.get("kind") == "AppProject" for a in items)
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    timestamp = datetime.fromisoformat(snapshot["capturedAt"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    decisions = snapshot["counterparts"]
+    classifications = {(g["projectId"], g["name"], e["name"]): e["kind"] for g in snapshot["projects"] for e in g["environments"]}
     counts = Counter(g["kind"] for g in projects)
     rows = [r for g in projects for r in g["environments"].values()]
     destinations = [d for row in rows for d in row["destinations"]]
@@ -68,7 +72,8 @@ def write_report(path, context, namespace, selector, graph, projects, other, rev
                     parts.append(f'<p>{code(name)} → {code(owner)} → {roots} root Applications</p>')
     parts.append('<p>Roots group their tracked children. '
                  'AppProject references describe permissions, not startup order.</p>')
-    filters = KINDS + ("Unverified namespace", "Namespace issue", "OutOfSync", "Unknown")
+    parts.append(f'<p>Direct Applications with shared resource identities · {sum(bool(v["overlaps"]) for v in decisions.values())}</p>')
+    filters = KINDS + ("Resource overlap", "Environment without root", "Unverified namespace", "Namespace issue", "OutOfSync", "Unknown")
     parts.append('<nav><input id="q" type="search" placeholder="Search project, Application, namespace or cluster" '
                  'aria-label="Search"><select id="type" aria-label="Project filter"><option value="">All projects</option>'
                  + ''.join(f'<option>{k}</option>' for k in filters)
@@ -85,6 +90,10 @@ def write_report(path, context, namespace, selector, graph, projects, other, rev
                or d["sync"] in ("OutOfSync", "Unknown") for d in checks):
             tags.add("Namespace issue")
         for row in environments.values():
+            if row["direct"] and not row["roots"]:
+                tags.add("Environment without root")
+            if any(decisions[n]["overlaps"] for n in row["direct"]):
+                tags.add("Resource overlap")
             for key in ("roots", "app", "direct", "infrastructure"):
                 tags.update(sync(n) for n in row[key])
         summary = " · ".join(sorted({d["phase"] for d in checks}))
@@ -98,7 +107,10 @@ def write_report(path, context, namespace, selector, graph, projects, other, rev
                      f'<summary><strong>{escape(group["name"])}</strong><span class="{style}">{kind}</span>'
                      f'<span>{escape(", ".join(sorted(environments)))}</span><span>{escape(summary)}</span></summary>')
         for env, row in sorted(environments.items()):
-            parts.append(f'<article><b>{escape(env)}</b>')
+            kind_env = classifications[group["projectId"], group["name"], env]
+            parts.append(f'<article><b>{escape(env)}</b> · {kind_env}')
+            if row["direct"] and not row["roots"]:
+                parts.append('<p class="warn">No visible GitOps root</p>')
             for d in row["destinations"]:
                 parts.append(f'<div>{code(d["cluster"])} / {code(d["namespace"])}</div>'
                              f'<small>Name {escape(d["naming"])} · Kubernetes {escape(d["phase"])}'
@@ -119,7 +131,14 @@ def write_report(path, context, namespace, selector, graph, projects, other, rev
                         parts.append('<small>Parent unconfirmed</small>')
             parts.append('</div>')
             for name in row["direct"]:
-                parts.append('<div class="direct">' + node(name, "Direct workload") + '</div>')
+                decision = decisions[name]
+                parts.append('<div class="direct">' + node(name, "Direct workload"))
+                parts.append(escape(LABELS[decision["category"]]))
+                for match in decision["matches"]:
+                    parts.append(f'<div>GitOps · {code(match["name"])} · {status(match["sync"])}</div>')
+                for peer, keys in decision["overlaps"].items():
+                    parts.append(f'<div>Shared identities · {len(keys)} · {code(peer)}</div>')
+                parts.append('</div>')
             parts.append('</article>')
         parts.append('</details>')
 

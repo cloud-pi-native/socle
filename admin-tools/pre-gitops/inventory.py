@@ -142,6 +142,19 @@ class Dependencies:
                 target = f"{child['kind']}/{child['name']}"
                 self.add(node, "manages", target, "status.resources")
 
+        self.identify_roots(items)
+
+    def identify_roots(self, items):
+        for item in items:
+            if item.get("kind") != "Application":
+                continue
+            spec = item.get("spec", {})
+            node = "Application/" + item["metadata"]["name"]
+            sources = spec.get("sources") or [spec.get("source") or {}]
+            if (spec.get("project") == "dso-project" and "ApplicationSet/dso-appset" in self.parents[node]
+                    and any(s.get("path") == "charts/dso-env" for s in sources)):
+                self.roots.add(node)
+
     def add(self, source, relation, target, evidence):
         self.outgoing[source][relation, target].add(evidence)
         if relation != "uses":
@@ -378,6 +391,40 @@ def verify_namespaces(projects, checks):
                 d["phase"] += " · check tracking"
 
 
+def replay(data):
+    """Regroup a v1 snapshot using original direct candidates and relationship evidence."""
+    from counterparts import enrich
+    from snapshot import SCHEMA, project_rows
+    if data.get("schema") != SCHEMA:
+        raise ValueError
+    items = []
+    for app in data["applications"].values():
+        meta = dict(name=app["name"], namespace=app["namespace"],
+                    labels={"dso/" + k: v for k, v in app["labels"].items()})
+        spec = dict(project=app["appProject"], sources=app["sources"],
+                    destination=dict(name=app["cluster"], namespace=app["destination"]))
+        items.append(dict(kind="Application", metadata=meta, spec=spec,
+                          status=dict(sync=app["sync"], resources=app["resources"])))
+    items.extend(dict(kind="AppProject", metadata=dict(name=n, namespace=data["namespace"]))
+                 for n in data["appProjects"])
+    graph = Dependencies(items)
+    for edge in data["dependencies"]:
+        for evidence in edge["evidence"]:
+            graph.add(edge["source"], edge["relation"], edge["target"], evidence)
+    graph.identify_roots(items)
+    direct = [{"application": n} for g in data["projects"] for e in g["environments"] for n in e["direct"]]
+    groups, other = report_projects(items, graph, {"projects": [{"applications": direct}]})
+    phases = {(g["projectId"], e["name"], d["cluster"], d["namespace"]): d["phase"]
+              for g in data["projects"] for e in g["environments"] for d in e["destinations"]}
+    for group in groups:
+        for env, row in group["environments"].items():
+            for d in row["destinations"]:
+                d["phase"] = phases.get((group["projectId"], env, d["cluster"], d["namespace"]), "Not checked")
+    data.update(projects=project_rows(groups), other=other)
+    enrich(data)
+    return items, graph, groups
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-n", "--namespace", default="dso-argocd", help="Namespace Argo CD (dso-argocd)")
@@ -396,6 +443,7 @@ def main():
     parser.add_argument("--verify-namespaces", action="append", default=[], metavar="CLUSTER=KUBECONFIG",
                         help="Vérifier les namespaces sur ce cluster de destination (répétable avec --html ou --export)")
     output.add_argument("--json", action="store_true", help="Sortie JSON")
+    parser.add_argument("--from-export", type=Path, help="Recalculer le rapport depuis un export v1 sans kubectl")
     parser.add_argument("--stdin", action="store_true", help="Lire une liste JSON sur stdin sans lancer kubectl")
     args = parser.parse_args()
     full = args.html or args.export
@@ -413,6 +461,24 @@ def main():
         parser.error("Le rapport doit porter l’extension .html.")
     context = args.context
     try:
+        if args.from_export:
+            if (not full or args.stdin or checks or args.context or args.kubeconfig or args.selector
+                    or args.zone or args.console_namespace or args.console_version):
+                parser.error("--from-export exige --html ou --export sans option de collecte.")
+            if args.export and args.export.resolve() == args.from_export.resolve():
+                parser.error("Choisir un nouveau fichier pour préserver la source.")
+            from snapshot import dump
+            data = json.loads(args.from_export.read_text(encoding="utf-8"))
+            items, graph, projects = replay(data)
+            if args.export:
+                dump(args.export, data)
+                print(args.export)
+            if args.html:
+                from inventory_report import write_report
+                write_report(args.html, data["context"] or "Offline export", data["namespace"], data["selector"],
+                             graph, projects, data["other"], data["review"], items, data)
+                print(args.html)
+            return
         if args.stdin:
             if args.context or args.kubeconfig or args.selector:
                 parser.error("--stdin ne prend pas d'options de connexion ou de filtrage.")
@@ -447,16 +513,17 @@ def main():
             verify_namespaces(projects, checks)
             namespace = next((a["metadata"]["namespace"] for a in items if a["metadata"].get("namespace")),
                              args.namespace)
+            from snapshot import dump, snapshot
+            export = snapshot(items, graph, projects, other, candidates["review"], context,
+                              namespace, args.selector, args.zone, args.console_version)
             if args.export:
-                from snapshot import dump, snapshot
-                dump(args.export, snapshot(items, graph, projects, other, candidates["review"], context,
-                                           namespace, args.selector, args.zone, args.console_version))
+                dump(args.export, export)
                 print(args.export)
             if not args.html:
                 return
             from inventory_report import write_report
             write_report(args.html, context or "Offline export", namespace, args.selector,
-                         graph, projects, other, candidates["review"], items)
+                         graph, projects, other, candidates["review"], items, export)
             print(args.html)
             return
         result = inventory(data["items"], args.dependencies)

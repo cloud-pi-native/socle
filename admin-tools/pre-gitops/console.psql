@@ -1,0 +1,57 @@
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL lock_timeout = '3s';
+
+SELECT to_regclass('public."DeploymentExternalValuesRef"') IS NOT NULL AS shared_ref,
+       to_regclass('public."DeploymentInternalValueSource"') IS NOT NULL AS ordered_files
+\gset
+WITH env AS (
+    SELECT e.id, e."projectId", e.name, e.autosync, c.label AS cluster
+    FROM public."Environment" e
+    JOIN public."Cluster" c ON c.id = e."clusterId"
+    JOIN public."Zone" z ON z.id = c."zoneId"
+    WHERE z.slug = :'zone'
+), files AS (
+\if :ordered_files
+    SELECT i."deploymentSourceId", i."order", i.path, 'internal' AS type,
+           NULL::uuid AS "repositoryId", NULL AS ref, NULL AS "targetRevision"
+    FROM public."DeploymentInternalValueSource" i
+    UNION ALL
+\if :shared_ref
+    SELECT r."deploymentSourceId", v."order", v.path, 'external', r."repositoryId", r.ref, r."targetRevision"
+    FROM public."DeploymentExternalValueSource" v
+    JOIN public."DeploymentExternalValuesRef" r ON r.id = v."externalValuesRefId"
+\else
+    SELECT v."deploymentSourceId", v."order", v.path, 'external', v."repositoryId", v.ref, v."targetRevision"
+    FROM public."DeploymentExternalValueSource" v
+\endif
+\else
+    SELECT NULL::uuid AS "deploymentSourceId", NULL::int AS "order" WHERE false
+\endif
+), sources AS (
+    SELECT s."deploymentId", s.id, s."repositoryId", s.type, s.path, s."targetRevision", s."helmValuesFiles",
+           ARRAY(SELECT to_jsonb(f) - 'deploymentSourceId' FROM files f
+                 WHERE f."deploymentSourceId" = s.id ORDER BY f."order") AS "valueSources"
+    FROM public."DeploymentSource" s
+), deployments AS (
+    SELECT e."projectId", d.id, d.name, d.autosync, d."environmentId",
+           ARRAY(SELECT to_jsonb(s) - 'deploymentId' FROM sources s
+                 WHERE s."deploymentId" = d.id ORDER BY s.id) AS "deploymentSources"
+    FROM public."Deployment" d JOIN env e ON e.id = d."environmentId"
+), repos AS (
+    SELECT id, "projectId", "internalRepoName", "isInfra", "deployPath", "deployRevision", "helmValuesFiles"
+    FROM public."Repository"
+)
+SELECT json_build_object(
+    'id', p.id, 'slug', p.slug, 'zone', :'zone', 'argoNamespace', :'argo',
+    'capturedAt', transaction_timestamp(),
+    'environments', ARRAY(SELECT to_jsonb(e) - 'projectId' FROM env e WHERE e."projectId" = p.id ORDER BY e.name),
+    'repositories', ARRAY(SELECT to_jsonb(r) - 'projectId' FROM repos r WHERE r."projectId" = p.id ORDER BY r.id),
+    'deployments', ARRAY(SELECT to_jsonb(d) - 'projectId' FROM deployments d WHERE d."projectId" = p.id ORDER BY d.id)
+)
+FROM public."Project" p
+WHERE EXISTS (SELECT 1 FROM env e WHERE e."projectId" = p.id)
+  AND (:'project' = '' OR p.slug = :'project' OR p.id::text = :'project')
+ORDER BY p.slug;
+ROLLBACK;

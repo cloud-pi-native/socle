@@ -44,6 +44,55 @@ L'option `--verify-namespaces "NOM_DESTINATION=/chemin/kubeconfig"` de l'inventa
 
 Le fichier `inventory.json` suit le format `socle.pre-gitops/v1`. Il conserve les projets, les Applications, les noms des AppProjects, leurs liens, les révisions, les chemins de valeurs ordonnés et les options de synchronisation. Les URL sont remplacées par leur empreinte pour le rapprochement. L'export signale la présence des valeurs et paramètres Helm sans copier leur contenu. `--json` reste la sortie historique des seules candidates.
 
+### Rapprocher Argo CD et la base Console
+
+Pour analyser un inventaire existant de la zone `s1`, lancer ces commandes depuis le répertoire des scripts. Utiliser le contexte du cluster qui héberge la base Console. Remplacer l’URL par celle du groupe GitLab public qui contient les projets, sans le slug du projet. Par exemple, pour `https://git.example.invalid/projects/demo/chart.git`, le groupe parent est `https://git.example.invalid/projects`.
+
+```sh
+umask 077
+./export-console.py --zone s1 --gitlab-group-root https://git.example.invalid/projects \
+  --output console.json
+./analyse-migration.py --all --inventory dso-prod.json --console console.json \
+  --output revue-console
+```
+
+Ouvrir `revue-console/migration-overview.html`. Le rapport indique le mode de chaque projet et recense ses Applications GitOps, même sans Application directe. Dans `applications.html`, filtrer les Applications directes par mode Console. Comparer les dates de collecte. Si les dépôts, les environnements ou les déploiements ont changé, refaire l’inventaire Argo CD.
+
+- **GitOps par dépôt d’infrastructure**. Sans déploiement dans la zone, la Console utilise les dépôts `isInfra` du projet pour chaque environnement. Le contrôle compare l’empreinte Git, le chemin, la révision et les fichiers de valeurs dans l’ordre après substitution de `<env>`. Le premier déploiement change le mode de tout le projet dans cette zone. Recenser les Applications à conserver avant toute création.
+- **Déploiements Console**. Une fiche qui référence le même environnement et le même dépôt indique un risque de doublon. Vérifier les sources et le rendu.
+- **Aucun dépôt infra ni déploiement**. Une racine et un namespace GitOps peuvent exister sans que la Console génère une Application métier.
+- **Mode à confirmer**. Vérifier la zone, le namespace Argo CD, le slug et les UUID. Sans `--gitlab-group-root`, les UUID permettent de repérer des fiches, mais le contrôle de l’URL reste en attente.
+
+Par défaut, l’export couvre les projets qui ont au moins un environnement dans la zone. Ajouter `--project pregitops` pour limiter la lecture à un projet. Le script cherche le primaire CloudNativePG de `pg-cluster-console` dans `dso-console`, puis exécute psql dans le conteneur postgres avec le rôle postgres. Il faut pouvoir lister les pods et utiliser `pods/exec`. Adapter `--context`, `--kubeconfig`, `--namespace`, `--cluster` ou fournir directement `--pod`. Si Argo CD utilise un autre namespace que `dso-argocd`, préciser `--argo-namespace`.
+
+Pour utiliser un compte de lecture dédié, lancer `./export-console.py --local --zone s1 --database dso-console-db` avec psql local configuré via libpq. Le compte doit pouvoir lire les tables citées dans [console.psql](console.psql). Les deux modes exigent les tables Deployment et DeploymentSource. Une erreur de requête interrompt l’export. La transaction est en lecture seule et finit par `ROLLBACK`.
+
+Conserver `console.json` dans la zone. Le fichier contient les UUID, noms, chemins, révisions et références de fichiers de valeurs. Il exclut les comptes, les secrets de connexion et le contenu des fichiers Helm. Le script calcule les empreintes des URL localement. Choisir un nouveau nom à chaque export.
+
+### Rejouer un inventaire v1 sans revenir sur le cluster
+
+Depuis le répertoire des scripts, les deux commandes suivantes lisent le même export. La première régénère l’inventaire interactif. La seconde recalcule les rapprochements même avec un ancien export qui ne les contient pas. Aucune des deux ne lance kubectl.
+
+```sh
+./inventory.py --from-export inventory.json --html revue.html --export revue.json
+./analyse-migration.py --inventory inventory.json --all --output revue-projets
+```
+
+Ouvrir `revue-projets/applications.html` pour filtrer les Applications directes par projet, par environnement ou par résultat. Le fichier `applications.json` contient les paires et les identités communes. La relecture conserve la date de collecte. Elle récupère aussi les racines sans label de type quand le propriétaire est `ApplicationSet/dso-appset`, l’AppProject est `dso-project` et la source utilise `charts/dso-env`.
+
+| Résultat | Ce que montre l’export |
+| --- | --- |
+| `candidate` | L’Application déclare des ressources sans correspondance GitOps identifiée dans cet environnement. Vérifier la Console et l’usage avant de proposer une création. |
+| `empty` | Aucun équivalent repéré et aucune identité exploitable. Confirmer l’usage avec le projet. |
+| `strong` | Une Application enfant suivie vise la même destination avec les mêmes identifiants d’environnement et de dépôt, sources visibles, révisions et identités de ressources. Les politiques et l’état de synchronisation sont à vérifier séparément. |
+| `divergent` | Une Application du même dépôt vise la même destination, mais les informations divergent ou manquent. |
+| `other-destination` | Le dépôt correspond mais la destination ne concorde pas. Vérifier les deux namespaces avant toute opération. |
+| `ambiguous` | Plusieurs correspondances, chevauchement sans dépôt identifié, périmètre filtré ou indices insuffisants. |
+
+La recherche utilise l’identifiant du dépôt ou l’empreinte de l’URL d’une source productrice dans le même projet et environnement. Les valeurs intégrées sont masquées et empêchent un rapprochement fort. Les chevauchements sont recherchés entre toutes les Applications, même hors projet. Le script compare le cluster, le namespace effectif, le groupe API, le type et le nom de chaque ressource hors hooks.
+
+Un projet mixte peut contenir des environnements sans racine visible. Une racine manquante, des ressources communes ou un dépôt déjà géré imposent une revue avant toute proposition automatique. Pour confirmer les fiches Console, rejouer la seconde commande avec `--console console.json` et un nouveau dossier. Chaque entrée de `deployments` doit fournir `environmentId` et `deploymentSources[].repositoryId`. Le champ `console` vaut `existing` pour une correspondance environnement et dépôt, `absent` si la liste fournie ne contient aucune correspondance et `unknown` si elle est absente ou incomplète. Une correspondance sur le dépôt ne garantit pas que le chemin et les valeurs conviennent.
+
 ### Lire les résultats
 
 Ouvrir `migration-overview.html` avec le dossier `projects` à côté. Le bilan JSON compte les projets touchés par chaque constat. Une fiche par projet contient le plan de travail en français, les observations JSON et les différences de rendu. Utiliser un nouveau répertoire de résultats à chaque exécution pour ne jamais récupérer une ancienne proposition.
@@ -65,7 +114,7 @@ Un blocage prime sur l'accompagnement, qui prime sur les preuves manquantes. Lir
   --console console.json --evidence preuves.json --output "$run/revue"
 ```
 
-- `--console` accepte un projet au format [project.json](fixtures/project.json), une liste de projets ou un objet avec une clé `projects`. Utiliser les UUID réels, la zone, le namespace Argo CD, le groupe GitLab et tous les environnements de cette zone avec leur champ booléen `autosync`. Renseigner `deployments` à partir de la Console. Une liste vide signifie que l'absence de déploiements a été vérifiée. Le script ne lit pas la base Console.
+- `--console` accepte un projet au format [project.json](fixtures/project.json), une liste de projets ou un objet avec une clé `projects`. Utiliser les UUID réels, la zone, le namespace Argo CD, le groupe GitLab et tous les environnements de cette zone avec leur champ booléen `autosync`. Renseigner `deployments` à partir de la Console. Une liste vide signifie que l'absence de déploiements a été vérifiée. Seul `export-console.py` interroge la base.
 - `--evidence` accepte [le format de comparaison](fixtures/evidence.json). Sous `applications[NOM_ACTUEL]`, fournir `targetApplication` issue du générateur GitOps installé, `current` et `target` (tableaux de manifestes). Utiliser `deploymentName` si le nom du dépôt ne convient pas, et `restoreTested` pour une restauration effectivement vérifiée. Ne pas transférer ces fichiers vers une autre zone.
 - `--resources UUID_ENV ressources.json` accepte la sortie de `kubectl -n NAMESPACE get resourcequota,pvc -o json` depuis le cluster applicatif. Répéter par environnement. Indiquer le surcoût prévu dans `extra[UUID_ENV][NOM_QUOTA]` du fichier de preuves. Sinon fournir directement `quotas[UUID_ENV]` et `claims[UUID_ENV]` (liste de PVC avec `name`, `uid`, `volume`, vide si aucun après vérification). Le calcul de capacité utilise le module Python `kubernetes` du Socle. Sans lui le calcul reste à faire.
 - Sous `projects[UUID_PROJET]` du fichier de preuves, les validations humaines sont `versionsVerified`, `zoneReviewed`, `ownershipTested`, `rollbackTested` et `claimsReviewed` si des PVC existent. Ne déclarer `true` qu'après vérification de la preuve correspondante. Ces attestations ne remplacent pas les différences de rendu ni le rapprochement des sources. Refaire les validations après tout changement de configuration.

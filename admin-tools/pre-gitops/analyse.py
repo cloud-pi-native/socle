@@ -5,10 +5,6 @@ from collections import Counter
 from decimal import InvalidOperation
 from pathlib import Path
 
-import yaml
-from kubernetes.utils.quantity import parse_quantity
-
-from local_helm import RenderError, simulate
 
 TRACKING = "argocd.argoproj.io/tracking-id"
 CASCADE = "resources-finalizer.argocd.argoproj.io"
@@ -257,6 +253,7 @@ def analyse_app(project, app, baseline, resources, evidence, names, options):
     else:
         issues.append("Application cible absente. Politiques et valeurs à comparer.")
     if options:
+        from local_helm import RenderError, simulate
         if row["category"] != "directe" or "current" in evidence or "target" in evidence:
             raise RenderError("Application ambiguë ou rendus déjà fournis.")
         simulation = simulate(app, rows, **options)
@@ -288,6 +285,8 @@ def quota_checks(quotas):
     if not quotas:
         return ["Quotas et consommation inconnus."]
 
+    from kubernetes.utils.quantity import parse_quantity
+
     checks = []
     for quota in quotas:
         hard, used = quota.get("hard", {}), quota.get("used", {})
@@ -297,11 +296,15 @@ def quota_checks(quotas):
         for key in sorted(hard.keys() & used.keys()):
             try:
                 remaining = parse_quantity(hard[key]) - parse_quantity(used[key])
-                if remaining <= 0:
-                    checks.append(f"Quota atteint pour {key}.")
                 if key not in extra:
                     checks.append(f"Surcoût de coexistence inconnu pour {key}.")
-                elif parse_quantity(extra[key]) > remaining:
+                    continue
+                need = parse_quantity(extra[key])
+                if need < 0:
+                    checks.append(f"Surcoût négatif à vérifier pour {key}.")
+                elif need > remaining:
+                    if remaining <= 0:
+                        checks.append(f"Quota atteint pour {key}.")
                     checks.append(f"Capacité insuffisante pour {key} en cas de coexistence.")
             except (InvalidOperation, ValueError, TypeError):
                 checks.append(f"Quantité illisible pour {key}.")
@@ -393,6 +396,7 @@ def markdown(plan):
 
 
 def load_renders(data, pairs):
+    import yaml
     for name, current, target in pairs:
         entries = data.setdefault("evidence", {}).setdefault("applications", {})
         entry = entries.setdefault(name, {})
@@ -404,6 +408,8 @@ def load_renders(data, pairs):
 
 
 def main():
+    import yaml
+    from local_helm import RenderError
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True)
     for name in ("project", "inventory", "baseline", "resources", "evidence"):

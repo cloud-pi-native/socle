@@ -304,7 +304,7 @@ def report_projects(items, graph, candidates):
             continue
         key = project_id or (labels["dso/organization"], project)
         title = project if project_id else "/".join(key)
-        group = projects.setdefault(key, dict(name=title, environments={}))
+        group = projects.setdefault(key, dict(name=title, projectId=project_id, environments={}))
         row = group["environments"].setdefault(env, dict(roots=set(), direct=[], app=[], infrastructure=[]))
         row[role].append(name)
         row["roots"].update(p.removeprefix("Application/") for p in parents)
@@ -385,19 +385,29 @@ def main():
     parser.add_argument("--kubeconfig", help="Fichier de configuration kubectl")
     parser.add_argument("-l", "--selector", help="Filtre de labels Kubernetes facultatif")
     parser.add_argument("--dependencies", action="store_true", help="Inclure les liens Argo CD et lire les AppProjects")
+    parser.add_argument("--export", type=Path, metavar="INVENTAIRE.json", help="Export versionné pour analyse-migration.py")
+    parser.add_argument("--zone", help="Zone Argo CD de cet export")
+    version = parser.add_mutually_exclusive_group()
+    version.add_argument("--console-namespace", help="Lire la version du Deployment dso-cpn-console-backend")
+    version.add_argument("--console-version", help="Version du backend Console déployé")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--html", type=Path, metavar="RAPPORT.html",
                         help="Rapport interactif autonome avec les dépendances et tous les projets")
     parser.add_argument("--verify-namespaces", action="append", default=[], metavar="CLUSTER=KUBECONFIG",
-                        help="Vérifier les namespaces sur ce cluster de destination (répétable avec --html)")
+                        help="Vérifier les namespaces sur ce cluster de destination (répétable avec --html ou --export)")
     output.add_argument("--json", action="store_true", help="Sortie JSON")
     parser.add_argument("--stdin", action="store_true", help="Lire une liste JSON sur stdin sans lancer kubectl")
     args = parser.parse_args()
+    full = args.html or args.export
+    if args.export and (args.export.suffix.lower() != ".json" or args.json):
+        parser.error("--export attend un fichier .json et remplace --json.")
+    if args.console_namespace and (args.stdin or not args.export):
+        parser.error("--console-namespace exige --export avec kubectl.")
     checks = {}
     for pair in args.verify_namespaces:
         cluster, _, path = pair.partition("=")
-        if not args.html or args.stdin or not cluster or not path or cluster in checks:
-            parser.error("--verify-namespaces exige --html et un CLUSTER=KUBECONFIG unique, sans --stdin.")
+        if not full or args.stdin or not cluster or not path or cluster in checks:
+            parser.error("--verify-namespaces exige --html ou --export et un CLUSTER=KUBECONFIG unique, sans --stdin.")
         checks[cluster] = path
     if args.html and args.html.suffix.lower() != ".html":
         parser.error("Le rapport doit porter l’extension .html.")
@@ -409,21 +419,27 @@ def main():
             data = json.load(sys.stdin)
         else:
             resources = "applications.argoproj.io"
-            if args.html and not context:
+            if full and not context:
                 config = [f"--kubeconfig={args.kubeconfig}"] if args.kubeconfig else []
                 context = subprocess.check_output(["kubectl", *config, "config", "current-context"], text=True).strip()
                 args.context = context
-            if args.dependencies or args.html:
+            if args.dependencies or full:
                 resources += ",appprojects.argoproj.io"
             cmd = ["kubectl", "get", resources, f"--namespace={args.namespace}", "-o=json"]
             for flag in ("context", "kubeconfig", "selector"):
                 if value := getattr(args, flag):
                     cmd.append(f"--{flag}={value}")
             data = json.loads(subprocess.check_output(cmd))
+            if args.console_namespace:
+                query = ["kubectl", "get", "deployment", "dso-cpn-console-backend",
+                         f"--namespace={args.console_namespace}", f"--context={context}",
+                         '-o=jsonpath={.metadata.labels.app\\.kubernetes\\.io/version}']
+                if args.kubeconfig:
+                    query.append(f"--kubeconfig={args.kubeconfig}")
+                args.console_version = subprocess.check_output(query, text=True).strip() or None
         if not isinstance(data["items"], list):
             raise ValueError
-        if args.html:
-            from inventory_report import write_report
+        if full:
             items = data["items"]
             graph = Dependencies(items)
             candidates = inventory(items, graph=graph)
@@ -431,6 +447,14 @@ def main():
             verify_namespaces(projects, checks)
             namespace = next((a["metadata"]["namespace"] for a in items if a["metadata"].get("namespace")),
                              args.namespace)
+            if args.export:
+                from snapshot import dump, snapshot
+                dump(args.export, snapshot(items, graph, projects, other, candidates["review"], context,
+                                           namespace, args.selector, args.zone, args.console_version))
+                print(args.export)
+            if not args.html:
+                return
+            from inventory_report import write_report
             write_report(args.html, context or "Offline export", namespace, args.selector,
                          graph, projects, other, candidates["review"], items)
             print(args.html)
@@ -439,7 +463,7 @@ def main():
     except subprocess.CalledProcessError:
         parser.exit(1, "Échec de kubectl. Vérifier la connexion et les droits de lecture.\n")
     except OSError as error:
-        if args.html:
+        if full:
             parser.exit(1, f"Erreur de lecture ou d’écriture du rapport ({error.strerror}).\n")
         parser.exit(1, "Impossible de lancer kubectl ou de lire l'entrée.\n")
     except (ValueError, KeyError, TypeError, AttributeError):

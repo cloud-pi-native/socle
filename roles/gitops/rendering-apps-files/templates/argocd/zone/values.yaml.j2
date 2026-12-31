@@ -27,6 +27,8 @@ dsoZoneRepo: "{{ dsoZoneRepo }}"
 # Nom court de la zone
 zoneName: "{{ zone.name }}"
 
+createVaultConnection: {{ zone.createVaultConnection | default false | toYaml }}
+
 argocd:
   configs:
     cm:

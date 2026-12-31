@@ -7,7 +7,7 @@ spec:
     # https://artifacthub.io/packages/helm/argo/argo-cd
     chartVersion: 10.7.2
     # https://github.com/cloud-pi-native/helm-charts/tree/main/charts/dso-argocd-zone
-    zoneChartVersion: "1.0.6"
+    zoneChartVersion: "1.1.0"
   argocdInfra:
     # https://artifacthub.io/packages/helm/argo/argo-cd
     chartVersion: 8.5.6

@@ -209,6 +209,10 @@ spec:
                                 description: Network destinations excluded by the proxy.
                                 type: string
                                 default: ".cluster.local,.svc,10.0.0.0/8,127.0.0.1,192.168.0.0/16,localhost,svc.cluster.local,localdomain"
+                          createVaultConnection:
+                            default: false
+                            description: Specifies whether a specific VaultConnection resource should be created in the argoCD namespace
+                            type: boolean
                         required:
                           - name
                           - domain

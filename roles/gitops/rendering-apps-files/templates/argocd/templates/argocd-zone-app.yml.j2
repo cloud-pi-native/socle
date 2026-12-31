@@ -35,6 +35,7 @@ spec:
       values: |
         dsoZoneRepo: {{ '{{ .Values.dsoZoneRepo }}' }}
         autosync: true
+        createVaultConnection: {{ .Values.createVaultConnection | toYaml }}
   - repoURL: {{ '{{ .Values.dsoZoneRepo }}' }}
     targetRevision: HEAD
     ref: argocdValues
